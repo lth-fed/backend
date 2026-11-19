@@ -22,7 +22,7 @@ use super::models::{
     PurchasedAddon, QueueRequest, QueueResponse,
 };
 use super::validation::{ValidateResponse, ValidateUseRequest};
-use super::{catalog, purchase, queue, sales, transfer, validation};
+use super::{apple_pass, catalog, purchase, queue, sales, transfer, validation};
 use crate::push_notifications::{
     ClientNotification, NotificationAudience, NotificationKind, load_notification_history,
     load_notifications, mark_all_notifications_read, mark_notifications_read,
@@ -1032,6 +1032,24 @@ impl AppRouter {
         catalog::receipt(self, auth, id).await
     }
 
+    /// An Apple Wallet pass (`application/vnd.apple.pkpass`) for a ticket the caller holds.
+    /// Its barcode is `{"tid": <use id>, "uid": <owner id>}`, the same use as the app's QR without
+    /// the timestamp, which `/v1/purchase-uses/validate` accepts as `owner_id` until the ticket
+    /// changes owner.
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB. NOT FOUND when this server isn't configured to issue passes, or when the caller
+    /// does not hold the ticket. BAD REQUEST when the ticket has not been started (no use yet).
+    #[oai(path = "/purchases/:id/apple-pass", method = "get")]
+    async fn apple_pass(
+        &self,
+        auth: User,
+        Path(id): Path<Uuid>,
+    ) -> MinilithResult<Response<Binary<Vec<u8>>>> {
+        apple_pass::apple_pass(self, auth, id).await
+    }
+
     /// Start a use of a purchase (e.g. a clip card or a physical item).
     ///
     /// Every call inserts a new use and consumes one of `max_uses`. The returned
@@ -1369,9 +1387,15 @@ impl AppRouter {
         auth: User,
         Json(body): Json<ValidateUseRequest>,
     ) -> MinilithResult<Json<ValidateResponse>> {
-        validation::validate(self, auth, body.use_id, body.created_at)
-            .await
-            .map(Json)
+        validation::validate(
+            self,
+            auth,
+            body.use_id,
+            body.created_at,
+            body.owner_id.as_deref(),
+        )
+        .await
+        .map(Json)
     }
 
     /// Fetch an activity and record that the user viewed it.

@@ -166,9 +166,15 @@ impl Router {
         auth: User,
         body: Json<ValidateRequest>,
     ) -> MinilithResult<Json<ValidateResponse>> {
-        validation::validate(self, auth, body.0.purchased_ticket_id, body.0.created_at)
-            .await
-            .map(Json)
+        validation::validate(
+            self,
+            auth,
+            body.0.purchased_ticket_id,
+            Some(body.0.created_at),
+            None,
+        )
+        .await
+        .map(Json)
     }
 
     /// `/v0/tickets/callback`

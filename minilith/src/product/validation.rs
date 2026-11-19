@@ -21,8 +21,13 @@ pub struct ValidateActivity {
     image_url: String,
 }
 
-/// The frontend has to encode / decode the QR with both these datapoints, maybe through
-/// `<id>.<time>` or JSON.
+/// What a scanned QR code says. Exactly one of `created_at` and `owner_id` is needed:
+///
+/// - The app's own code, `{"tid", "t"}`, changes every second, so a screenshot goes stale. Send
+///   `t` as `created_at`.
+/// - A wallet pass's code, `{"tid", "uid"}` (`/v1/purchases/{id}/apple-pass`), carries no time, so
+///   it is accepted for as long as the ticket has the owner it was made for. Send `uid` as
+///   `owner_id`.
 #[derive(Object)]
 pub struct ValidateRequest {
     /// The id of the `purchase_uses` row encoded in the QR. Old QR codes carried the
@@ -36,7 +41,11 @@ pub struct ValidateRequest {
 pub struct ValidateUseRequest {
     /// The id of the `purchase_uses` row encoded in the QR.
     pub use_id: Uuid,
-    pub created_at: OffsetDateTime,
+    /// The `t` of the QR payload. `None` for a wallet pass's barcode, which carries no time.
+    pub created_at: Option<OffsetDateTime>,
+    /// The `uid` of a wallet pass's barcode (`GET /purchases/{id}/apple-pass`): the ticket's owner
+    /// when the pass was made.
+    pub owner_id: Option<String>,
 }
 #[derive(Object)]
 pub struct Validation {
@@ -106,14 +115,20 @@ pub(super) async fn validate(
     ctx: &ContextWrapper,
     auth: User,
     use_id: Uuid,
-    created_at: OffsetDateTime,
+    created_at: Option<OffsetDateTime>,
+    owner_id: Option<&str>,
 ) -> MinilithResult<ValidateResponse> {
     let now = OffsetDateTime::now_utc();
     // TODO(frontend-hack: 25/08/2026): some people are insane and don't have accurate time on their phone, so we have to
     // increase leeway before we implement server side time adjustment
     let leeway = 5 * time::Duration::MINUTE;
-    if created_at < now.saturating_sub(leeway) || created_at > now.saturating_add(leeway) {
-        return Ok(ValidateResponse::not_valid());
+    match (created_at, owner_id) {
+        // A pass carries no time; the owner is checked below, once the ticket is known.
+        (_, Some(_)) => {}
+        (Some(created_at), None)
+            if created_at >= now.saturating_sub(leeway)
+                && created_at <= now.saturating_add(leeway) => {}
+        _ => return Ok(ValidateResponse::not_valid()),
     }
     let Some(row) = sqlx::query!(
         "select purchases.id as \"purchase_id!\", purchases.owner_id, purchases.purchaser_id,
@@ -140,6 +155,12 @@ pub(super) async fn validate(
     else {
         return Ok(ValidateResponse::not_valid());
     };
+    if let Some(owner_id) = owner_id
+        && owner_id != row.owner_id
+    {
+        // A pass made for an earlier owner.
+        return Ok(ValidateResponse::not_valid());
+    }
     // A refunded purchase must not be usable.
     if row.refunded {
         return Ok(ValidateResponse::not_valid());
