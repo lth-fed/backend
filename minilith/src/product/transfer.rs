@@ -9,7 +9,7 @@ use super::{
     access::ensure_user_may_receive_transferred_ticket,
     app::ProductKind,
     ensure_affected_rows,
-    flow::{reserve_user_purchase_flow, unlist_user_purchase_flow},
+    flow::{activity_is_full, reserve_user_purchase_flow, unlist_user_purchase_flow},
     notifications::{TicketNotification, notify_ticket_users},
 };
 use crate::{ContextWrapper, MinilithEndpointError, MinilithResult};
@@ -147,6 +147,18 @@ pub(super) async fn transfer(
     .wrap_err_bad_frontend("you don't own this ticket")?;
     if auth.get_id() == to_user {
         return Ok(());
+    }
+
+    // `reserve_user_purchase_flow` below enforces this too, but as a 403 meant for buggy clients.
+    // A recipient who already holds a ticket for the activity is a user mistake, so say so here
+    // the way the other recipient problems are said. The check below still guards the race.
+    if activity_is_full(&mut txn, &to_user, ticket_kind).await? {
+        return Err(MinilithEndpointError::bad_user_input(
+            "transfer",
+            "",
+            "recipient already has a ticket for this activity",
+            "to_user",
+        ));
     }
 
     reserve_user_purchase_flow(

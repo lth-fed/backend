@@ -47,11 +47,26 @@ pub(super) async fn reserve_user_purchase_flow(
         .zip(skip_activity_check.iter().copied())
         .filter(|(_, skip)| !skip)
     {
-        // Only ticket products are limited: buying a drink at the activity must neither use up nor
-        // be blocked by the activity's ticket allowance, and a transferred ticket counts for its
-        // new owner.
-        let activity_is_full = sqlx::query_scalar!(
-            r#"select exists (
+        if activity_is_full(db, user_id, ticket_kind).await? {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "cannot own more tickets to an activity than it allows per person!",
+                "",
+            ));
+        }
+    }
+    Ok(())
+}
+/// Whether `user_id` already owns as many tickets as an activity allows per person.
+pub(super) async fn activity_is_full(
+    db: &mut Transaction<'_>,
+    user_id: &str,
+    ticket_kind: Uuid,
+) -> MinilithResult<bool> {
+    // Only ticket products are limited: buying a drink at the activity must neither use up nor
+    // be blocked by the activity's ticket allowance, and a transferred ticket counts for its
+    // new owner.
+    Ok(sqlx::query_scalar!(
+        r#"select exists (
                 select 1
                 from product_activity_assignments target
                 inner join activities activity on activity.id = target.activity_id
@@ -70,20 +85,13 @@ pub(super) async fn reserve_user_purchase_flow(
                     and owned.refunded_id is null
                 ) >= activity.max_tickets_per_user
             ) as "exists!""#,
-            user_id,
-            ticket_kind
-        )
-        .fetch_one(&mut db.executor())
-        .await?;
-        if activity_is_full {
-            return Err(MinilithEndpointError::bad_frontend_code(
-                "cannot own more tickets to an activity than it allows per person!",
-                "",
-            ));
-        }
-    }
-    Ok(())
+        user_id,
+        ticket_kind
+    )
+    .fetch_one(&mut db.executor())
+    .await?)
 }
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PurchaseFlow {
     ReleaseQueue,
