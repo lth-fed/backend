@@ -50,7 +50,9 @@ create table activity_tags (
     creator_id uuid not null references groups(id),
     -- hide instead of deleting so existing assignments and opt-outs stay valid
     hidden bool not null default false,
-    title jsonb not null
+    title jsonb not null,
+    -- false for tags everyone gets, such as "Important": they can't be opted out of
+    can_opt_out boolean not null default true
 );
 create table activity_assigned_tags (
     activity_id uuid not null references activities(id),

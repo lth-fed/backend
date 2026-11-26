@@ -21,7 +21,7 @@ use crate::context::ContextWrapper;
 use crate::group::admin::check_direct_adminship;
 use crate::{
     DbInternationalizedString as DIS, InternationalizedString as IS, MinilithEndpointError,
-    MinilithResult,
+    MinilithResult, PgPool,
 };
 
 #[derive(Clone, Debug)]
@@ -45,6 +45,8 @@ pub struct AppTag {
     pub creator_path: String,
     /// Whether the caller has opted out of notifications for this tag.
     pub opted_out: bool,
+    /// False for tags everyone gets, such as "Important"; opting out of one is refused.
+    pub can_opt_out: bool,
 }
 
 /// Visible to a user if the tag's creator is an ancestor of (or equal to) one of their memberships.
@@ -66,33 +68,7 @@ impl Router {
     /// AUTH, DB.
     #[oai(path = "/activity-tags", method = "get")]
     async fn activity_tags(&self, user: User) -> MinilithResult<Json<Vec<AppTag>>> {
-        let query = format!(
-            r#"select tag.id, tag.title as "title!: DIS", tag.creator_id,
-                creator.path::text as "creator_path!",
-                exists (
-                    select 1 from activity_opt_out_tags opt_out
-                    where opt_out.user_id = $1 and opt_out.tag_id = tag.id
-                ) as "opted_out!"
-            from activity_tags tag
-            inner join groups creator on creator.id = tag.creator_id
-            where not tag.hidden and {TAG_VISIBLE_TO_MEMBER}
-            order by tag.title->>'en'"#
-        );
-        let tags = sqlx::query(&query)
-            .bind(user.get_id())
-            .map(|row: sqlx::postgres::PgRow| {
-                use sqlx::Row as _;
-                AppTag {
-                    id: row.get("id"),
-                    title: row.get::<DIS, _>("title").0,
-                    creator_id: row.get("creator_id"),
-                    creator_path: row.get("creator_path"),
-                    opted_out: row.get("opted_out"),
-                }
-            })
-            .fetch_all(&self.db)
-            .await?;
-        Ok(Json(tags))
+        Ok(Json(load_activity_tags(&self.db, user.get_id()).await?))
     }
 
     /// Opt out of notifications for an activity tag.
@@ -103,9 +79,9 @@ impl Router {
     #[oai(path = "/activity-tags/:id/opt-out", method = "put")]
     async fn opt_out_activity_tag(&self, user: User, Path(id): Path<Uuid>) -> MinilithResult<()> {
         let query = format!(
-            "select not tag.hidden and {TAG_VISIBLE_TO_MEMBER} as \"visible!\" from activity_tags tag where tag.id = $2"
+            "select {TAG_VISIBLE_TO_MEMBER} as visible, tag.can_opt_out from activity_tags tag where tag.id = $2"
         );
-        let visible = sqlx::query_scalar::<_, bool>(&query)
+        let (visible, can_opt_out) = sqlx::query_as::<_, (bool, bool)>(&query)
             .bind(user.get_id())
             .bind(id)
             .fetch_optional(&self.db)
@@ -113,6 +89,14 @@ impl Router {
             .wrap_err_not_found()?;
         if !visible {
             return Err(MinilithEndpointError::unauthorized("unknown tag", ""));
+        }
+        if !can_opt_out {
+            return Err(MinilithEndpointError::bad_user_input(
+                "tag can't be opted out of",
+                "",
+                "everyone gets this tag",
+                "id",
+            ));
         }
         sqlx::query!(
             "insert into activity_opt_out_tags (user_id, tag_id) values ($1, $2)
@@ -149,33 +133,7 @@ impl Router {
     /// AUTH, DB.
     #[oai(path = "/news-tags", method = "get")]
     async fn news_tags(&self, user: User) -> MinilithResult<Json<Vec<AppTag>>> {
-        let query = format!(
-            r#"select tag.id, tag.title as "title!: DIS", tag.creator_id,
-                creator.path::text as "creator_path!",
-                exists (
-                    select 1 from news_push_opt_out_tags opt_out
-                    where opt_out.user_id = $1 and opt_out.tag_id = tag.id
-                ) as "opted_out!"
-            from news_tags tag
-            inner join groups creator on creator.id = tag.creator_id
-            where not tag.hidden and {TAG_VISIBLE_TO_MEMBER}
-            order by tag.title->>'en'"#
-        );
-        let tags = sqlx::query(&query)
-            .bind(user.get_id())
-            .map(|row: sqlx::postgres::PgRow| {
-                use sqlx::Row as _;
-                AppTag {
-                    id: row.get("id"),
-                    title: row.get::<DIS, _>("title").0,
-                    creator_id: row.get("creator_id"),
-                    creator_path: row.get("creator_path"),
-                    opted_out: row.get("opted_out"),
-                }
-            })
-            .fetch_all(&self.db)
-            .await?;
-        Ok(Json(tags))
+        Ok(Json(load_news_tags(&self.db, user.get_id()).await?))
     }
 
     /// Opt out of push notifications for a news tag.
@@ -186,9 +144,9 @@ impl Router {
     #[oai(path = "/news-tags/:id/opt-out", method = "put")]
     async fn opt_out_news_tag(&self, user: User, Path(id): Path<Uuid>) -> MinilithResult<()> {
         let query = format!(
-            "select not tag.hidden and {TAG_VISIBLE_TO_MEMBER} as \"visible!\" from news_tags tag where tag.id = $2"
+            "select {TAG_VISIBLE_TO_MEMBER} as visible, tag.can_opt_out from news_tags tag where tag.id = $2"
         );
-        let visible = sqlx::query_scalar::<_, bool>(&query)
+        let (visible, can_opt_out) = sqlx::query_as::<_, (bool, bool)>(&query)
             .bind(user.get_id())
             .bind(id)
             .fetch_optional(&self.db)
@@ -196,6 +154,14 @@ impl Router {
             .wrap_err_not_found()?;
         if !visible {
             return Err(MinilithEndpointError::unauthorized("unknown tag", ""));
+        }
+        if !can_opt_out {
+            return Err(MinilithEndpointError::bad_user_input(
+                "tag can't be opted out of",
+                "",
+                "everyone gets this tag",
+                "id",
+            ));
         }
         sqlx::query!(
             "insert into news_push_opt_out_tags (user_id, tag_id) values ($1, $2)
@@ -427,4 +393,109 @@ fn admin_tag_from_row(row: &sqlx::postgres::PgRow) -> MinilithResult<AdminTag> {
             .map_err(|_| MinilithEndpointError::internal_error("l3: invalid tag title json", ""))?,
         hidden: row.try_get("hidden")?,
     })
+}
+/// The activity tags `user_id` can see, with whether they opted out of each.
+pub(crate) async fn load_activity_tags(db: &PgPool, user_id: &str) -> sqlx::Result<Vec<AppTag>> {
+    // A runtime query, so plain column names: the `"name!: Type"` overrides only mean something
+    // to the `query!` macros, and `row.get` looks columns up by their literal name.
+    let query = format!(
+        "select tag.id, tag.title, tag.creator_id, creator.path::text as creator_path,
+            exists (
+                select 1 from activity_opt_out_tags opt_out
+                where opt_out.user_id = $1 and opt_out.tag_id = tag.id
+            ) as opted_out,
+            tag.can_opt_out
+        from activity_tags tag
+        inner join groups creator on creator.id = tag.creator_id
+        where {TAG_VISIBLE_TO_MEMBER}
+        order by tag.title->>'en'"
+    );
+    sqlx::query(&query)
+        .bind(user_id)
+        .map(|row: sqlx::postgres::PgRow| {
+            use sqlx::Row as _;
+            AppTag {
+                id: row.get("id"),
+                title: row.get::<DIS, _>("title").0,
+                creator_id: row.get("creator_id"),
+                creator_path: row.get("creator_path"),
+                opted_out: row.get("opted_out"),
+                can_opt_out: row.get("can_opt_out"),
+            }
+        })
+        .fetch_all(db)
+        .await
+}
+
+/// The news tags `user_id` can see, with whether they opted out of each.
+pub(crate) async fn load_news_tags(db: &PgPool, user_id: &str) -> sqlx::Result<Vec<AppTag>> {
+    // A runtime query, so plain column names: the `"name!: Type"` overrides only mean something
+    // to the `query!` macros, and `row.get` looks columns up by their literal name.
+    let query = format!(
+        "select tag.id, tag.title, tag.creator_id, creator.path::text as creator_path,
+            exists (
+                select 1 from news_push_opt_out_tags opt_out
+                where opt_out.user_id = $1 and opt_out.tag_id = tag.id
+            ) as opted_out,
+            tag.can_opt_out
+        from news_tags tag
+        inner join groups creator on creator.id = tag.creator_id
+        where {TAG_VISIBLE_TO_MEMBER}
+        order by tag.title->>'en'"
+    );
+    sqlx::query(&query)
+        .bind(user_id)
+        .map(|row: sqlx::postgres::PgRow| {
+            use sqlx::Row as _;
+            AppTag {
+                id: row.get("id"),
+                title: row.get::<DIS, _>("title").0,
+                creator_id: row.get("creator_id"),
+                creator_path: row.get("creator_path"),
+                opted_out: row.get("opted_out"),
+                can_opt_out: row.get("can_opt_out"),
+            }
+        })
+        .fetch_all(db)
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[sqlx::test(fixtures("notification_history", "notification_preferences"))]
+    async fn lists_the_tags_a_user_can_see_with_their_opt_outs(db: sqlx::PgPool) {
+        let db = sqlx_tracing::Pool::from(db);
+        sqlx::query!(
+            "update activity_tags set can_opt_out = false
+            where id = '60000000-0000-0000-0000-000000000001'"
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let tags = load_activity_tags(&db, "important-off").await.unwrap();
+        let summary: Vec<(String, bool, bool)> = tags
+            .into_iter()
+            .map(|tag| {
+                (
+                    tag.title.resolve_intl("en", "").to_owned(),
+                    tag.opted_out,
+                    tag.can_opt_out,
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("Important".to_owned(), true, false),
+                ("Party".to_owned(), false, true),
+            ]
+        );
+
+        let news = load_news_tags(&db, "eligible").await.unwrap();
+        let opted_out: Vec<bool> = news.iter().map(|tag| tag.opted_out).collect();
+        assert_eq!(opted_out, vec![true]);
+    }
 }
