@@ -204,6 +204,8 @@ pub(super) async fn validate(
             inner join product_addons on
                 product_addons.id = purchased_product_addons.addon_id
             where purchased_product_addons.purchase_id = $1
+            -- the base price is bookkeeping, not something the customer picked
+            and not product_addons.is_base_price
             order by product_addons.idx
             "#,
         row.purchase_id

@@ -821,7 +821,9 @@ impl AppRouter {
                 on purchased_product_addons.purchase_id = purchases.id
             inner join product_addons
                 on product_addons.id = purchased_product_addons.addon_id
-            where purchases.owner_id = $1 or purchases.purchaser_id = $1
+            where (purchases.owner_id = $1 or purchases.purchaser_id = $1)
+            -- the base price is bookkeeping, not something the customer picked
+            and not product_addons.is_base_price
             order by product_addons.idx"#,
             id
         )
