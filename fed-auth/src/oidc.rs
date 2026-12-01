@@ -39,7 +39,7 @@ const TEKNOLOGAPPEN_ALLOWED_DOMAINS: &[&str] = &[
 /// `(client_id, allowed_domains[])[]`.
 const ALLOWED_DOMAINS: &[(&str, &[&str])] = &[
     ("teknologappen", TEKNOLOGAPPEN_ALLOWED_DOMAINS),
-    ("esek", &["https://auth.esek.se"]),
+    ("esek", &["https://auth.esek.se", "https://ahs.esek.se", "https://auth-middleware.esek.se"]),
     ("fsek", &["https://fsektionen.se"]),
     ("dsek", &["https://auth.dsek.se", "https://dsek.se"]),
 ];
