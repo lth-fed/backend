@@ -223,7 +223,9 @@ podman compose up -d                   # local Postgres + observability stack (h
 - Auth verifier: when the local auth service is unreachable, `User` falls back to
   the dev identity `lund-university:aa0000bb-s` (or the raw bearer token). The
   token `test:external-validation` (`EXTERNAL_VALIDATION_USER_ID`) bypasses the
-  signature check in all builds; `test:` subjects are rejected in production.
+  signature check in all builds, as does any token prefixed with
+  `x-external-temporary:` (`EXTERNAL_USER_ID_PREFIX`; those users have no
+  credentials); `test:` subjects are rejected in production.
 - `Context::new` and startup code use `color_eyre`; everything request-path uses
   `minilith-errors`.
 - Alert prefixes matter: an `l1:`/`l2:` prefix on an internal error escalates the

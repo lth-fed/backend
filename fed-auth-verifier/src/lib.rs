@@ -20,6 +20,13 @@ pub mod callbacks;
 /// only the signature check is bypassed for this exact bearer token.
 pub const EXTERNAL_VALIDATION_USER_ID: &str = "test:external-validation";
 
+/// Prefix of the anonymous external users created by `POST /v0/admin/external-users`.
+///
+/// These users have no credentials, so the bearer token is the user id itself: any token with
+/// this prefix is accepted verbatim as the user id, in all builds. Minilith still applies the
+/// user's ordinary database permissions afterwards.
+pub const EXTERNAL_USER_ID_PREFIX: &str = "x-external-temporary:";
+
 /// [`jsonwebtoken`] doesn't support `EdDSA` :(
 /// With `kid="main"`.
 ///
@@ -256,7 +263,9 @@ impl User {
             .wrap_err_internal("AuthContext not registered as data!")?;
         let cx = opentelemetry::Context::current();
         let span = cx.span();
-        if token.token == EXTERNAL_VALIDATION_USER_ID {
+        if token.token == EXTERNAL_VALIDATION_USER_ID
+            || token.token.starts_with(EXTERNAL_USER_ID_PREFIX)
+        {
             let id = &token.token;
             span.set_attribute(opentelemetry::KeyValue::new(
                 opentelemetry_semantic_conventions::attribute::USER_ID,
