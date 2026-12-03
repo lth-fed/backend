@@ -76,6 +76,10 @@ pub enum PurchaseStatus {
     /// User owns the ticket now.
     Purchased,
 }
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "mirrors independent product_addons columns"
+)]
 #[derive(Object, Debug)]
 pub struct Addon {
     pub id: Uuid,
@@ -83,6 +87,10 @@ pub struct Addon {
     pub multiple_alternatives: bool,
     pub has_text_field: bool,
     pub required: bool,
+    /// The add-on the apps fill from the buyer's saved dietary preferences (`GET /v0/user`).
+    /// Free text only; at most one per add-on set.
+    #[oai(default)]
+    pub is_dietary_preferences: bool,
 }
 #[derive(Object, Debug)]
 pub struct PurchasedAddon {

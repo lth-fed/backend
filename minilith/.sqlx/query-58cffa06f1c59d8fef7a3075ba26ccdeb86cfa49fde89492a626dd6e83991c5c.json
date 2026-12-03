@@ -32,6 +32,11 @@
         "ordinal": 5,
         "name": "inactive_since",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "dietary_preferences",
+        "type_info": "Bytea"
       }
     ],
     "parameters": {
@@ -45,6 +50,7 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },

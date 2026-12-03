@@ -186,7 +186,7 @@ pub(super) async fn begin(
             addon.id,
             reservation.id,
             addon.selected_options.as_deref().unwrap_or(&[]),
-            addon.selected_text.as_deref().unwrap_or(""),
+            ctx.encrypt_addon_text(addon.selected_text.as_deref().unwrap_or("")),
         )
         .execute(&mut txn.executor())
         .await?;

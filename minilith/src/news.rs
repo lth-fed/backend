@@ -267,9 +267,10 @@ const SUMMARY_JOINS: &str = "
     reason = "questionnaire + stats load in one pass"
 )]
 async fn load_questionnaire(
-    db: &bin_common::PgPool,
+    ctx: &ContextWrapper,
     product_id: Uuid,
 ) -> MinilithResult<Option<AdminQuestionnaire>> {
+    let db = &ctx.db;
     let Some(product) = sqlx::query("select name from products where id = $1")
         .bind(product_id)
         .fetch_optional(db)
@@ -337,7 +338,8 @@ async fn load_questionnaire(
             .or_default()
             .push((
                 row.try_get("selected_options")?,
-                row.try_get("selected_text")?,
+                ctx.decrypt_addon_text(row.try_get("selected_text")?)
+                    .wrap_err_encryption("questionnaire answer")?,
             ));
     }
 
@@ -398,7 +400,8 @@ async fn load_questionnaire(
     }))
 }
 
-async fn load_news(db: &bin_common::PgPool, id: Uuid) -> MinilithResult<AdminNews> {
+async fn load_news(ctx: &ContextWrapper, id: Uuid) -> MinilithResult<AdminNews> {
+    let db = &ctx.db;
     let row = sqlx::query(&format!(
         "select {SUMMARY_COLUMNS} from news {SUMMARY_JOINS} where news.id = $1"
     ))
@@ -432,7 +435,7 @@ async fn load_news(db: &bin_common::PgPool, id: Uuid) -> MinilithResult<AdminNew
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
 
     let questionnaire = match row.try_get::<Option<Uuid>, _>("questionnaire_product")? {
-        Some(product_id) => load_questionnaire(db, product_id).await?,
+        Some(product_id) => load_questionnaire(ctx, product_id).await?,
         None => None,
     };
     Ok(AdminNews {
@@ -479,7 +482,7 @@ impl AdminRouter {
     #[oai(path = "/news/:id", method = "get")]
     async fn get_news(&self, user: User, Path(id): Path<Uuid>) -> MinilithResult<Json<AdminNews>> {
         check_news_access(&self.db, user.get_id(), id).await?;
-        Ok(Json(load_news(&self.db, id).await?))
+        Ok(Json(load_news(&self.context, id).await?))
     }
 
     /// Creates or replaces a news post. This also schedules its push notification.
@@ -604,7 +607,7 @@ impl AdminRouter {
             .await?;
         }
         txn.commit().await?;
-        Ok(Json(load_news(&self.db, id).await?))
+        Ok(Json(load_news(&self.context, id).await?))
     }
 
     /// Deletes a news post that has not been sent yet.
@@ -781,7 +784,7 @@ impl AdminRouter {
         .execute(&mut txn.executor())
         .await?;
         txn.commit().await?;
-        Ok(Json(load_news(&self.db, id).await?))
+        Ok(Json(load_news(&self.context, id).await?))
     }
 
     /// Removes the questionnaire from a post. Answers are kept when they already exist.
@@ -852,6 +855,6 @@ impl Router {
         if !visible {
             return Err(MinilithEndpointError::not_found());
         }
-        Ok(Json(load_news(&self.db, id).await?))
+        Ok(Json(load_news(&self.context, id).await?))
     }
 }

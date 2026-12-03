@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update purchased_product_addons\n            set selected_text = $3, selected_text_plaintext = null\n            where purchase_id = $1 and addon_id = $2 and selected_text_plaintext is not null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8bda316772e9383744f65dcaa6254cf7f3017fa8cdccbc8d74587ed9b44ebed9"
+}

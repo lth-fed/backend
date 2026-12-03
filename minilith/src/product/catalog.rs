@@ -144,7 +144,7 @@ pub(crate) async fn load_addons(
     });
     let addons = sqlx::query!(
         "select id, name as \"name: DIS\",
-        multiple_alternatives, has_text_field, required
+        multiple_alternatives, has_text_field, required, is_dietary_preferences
         from product_addons
         where set_id = $1
         and ($2::uuid is null or id in (select addon_id from product_addon_links where product_id = $2))
@@ -161,6 +161,7 @@ pub(crate) async fn load_addons(
             multiple_alternatives: row.multiple_alternatives,
             has_text_field: row.has_text_field,
             required: row.required,
+            is_dietary_preferences: row.is_dietary_preferences,
         },
         options: options.get(&row.id).cloned().unwrap_or_default(),
     })
@@ -259,6 +260,7 @@ pub(super) async fn my_tickets(
             product_addons.multiple_alternatives as "multiple_alternatives",
             product_addons.has_text_field as "has_text_field",
             product_addons.required as "required",
+            product_addons.is_dietary_preferences as "is_dietary_preferences",
             purchased_product_addons.selected_options as "selected_options",
             purchased_product_addons.selected_text as "selected_text"
         from purchases
@@ -275,8 +277,8 @@ pub(super) async fn my_tickets(
         "#,
         id
     )
-    .map(|row| {
-        (
+    .map(|row| -> MinilithResult<(Uuid, PurchasedAddon)> {
+        Ok((
             row.purchase_id,
             PurchasedAddon {
                 inner: Addon {
@@ -285,18 +287,23 @@ pub(super) async fn my_tickets(
                     multiple_alternatives: row.multiple_alternatives,
                     has_text_field: row.has_text_field,
                     required: row.required,
+                    is_dietary_preferences: row.is_dietary_preferences,
                 },
                 selected_options: row.selected_options,
-                selected_text: row.selected_text,
+                selected_text: ctx
+                    .decrypt_addon_text(row.selected_text)
+                    .wrap_err_encryption("purchased add-on text")?,
                 options: available_options
                     .get(&row.addon_id)
                     .cloned()
                     .unwrap_or_default(),
             },
-        )
+        ))
     })
     .fetch_all(&ctx.db)
     .await?
+    .into_iter()
+    .collect::<MinilithResult<Vec<_>>>()?
     .into_iter()
     .fold(HashMap::new(), |mut map, (ticket_id, addon)| {
         map.entry(ticket_id).or_default().push(addon);

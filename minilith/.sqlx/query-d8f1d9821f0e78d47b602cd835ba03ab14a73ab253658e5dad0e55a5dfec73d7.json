@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into product_addons (id, set_id, idx, name, multiple_alternatives, has_text_field, required, is_dietary_preferences)\n        values ($1, $2, coalesce((select max(idx) + 1 from product_addons where set_id = $2), 0), $3, $4, $5, $6, $7)\n        on conflict (id) do update set name = excluded.name, multiple_alternatives = excluded.multiple_alternatives,\n            has_text_field = excluded.has_text_field, required = excluded.required,\n            is_dietary_preferences = excluded.is_dietary_preferences",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d8f1d9821f0e78d47b602cd835ba03ab14a73ab253658e5dad0e55a5dfec73d7"
+}

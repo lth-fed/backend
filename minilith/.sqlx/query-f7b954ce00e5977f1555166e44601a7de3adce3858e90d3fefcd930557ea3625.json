@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select item_id, addon_id, selected_text_plaintext as \"text!\"\n        from physical_sale_item_addons where selected_text_plaintext is not null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "addon_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "text!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "f7b954ce00e5977f1555166e44601a7de3adce3858e90d3fefcd930557ea3625"
+}
