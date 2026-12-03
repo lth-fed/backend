@@ -198,6 +198,7 @@ pub(super) async fn validate(
                 product_addons.multiple_alternatives as "multiple_alternatives",
                 product_addons.has_text_field as "has_text_field",
                 product_addons.required as "required",
+                product_addons.is_dietary_preferences as "is_dietary_preferences",
                 purchased_product_addons.selected_options as "selected_options",
                 purchased_product_addons.selected_text as "selected_text"
             from purchased_product_addons
@@ -208,20 +209,27 @@ pub(super) async fn validate(
             "#,
         row.purchase_id
     )
-    .map(|row| PurchasedAddon {
-        inner: Addon {
-            id: row.addon_id,
-            name: row.addon_name.0,
-            multiple_alternatives: row.multiple_alternatives,
-            has_text_field: row.has_text_field,
-            required: row.required,
-        },
-        selected_options: row.selected_options,
-        selected_text: row.selected_text,
-        options: available_options.remove(&row.addon_id).unwrap_or_default(),
-    })
     .fetch_all(&ctx.db)
-    .await?;
+    .await?
+    .into_iter()
+    .map(|row| {
+        Ok(PurchasedAddon {
+            inner: Addon {
+                id: row.addon_id,
+                name: row.addon_name.0,
+                multiple_alternatives: row.multiple_alternatives,
+                has_text_field: row.has_text_field,
+                required: row.required,
+                is_dietary_preferences: row.is_dietary_preferences,
+            },
+            selected_options: row.selected_options,
+            selected_text: ctx
+                .decrypt_addon_text(row.selected_text)
+                .wrap_err_encryption("validated add-on text")?,
+            options: available_options.remove(&row.addon_id).unwrap_or_default(),
+        })
+    })
+    .collect::<MinilithResult<Vec<_>>>()?;
     sqlx::query!(
         "insert into purchase_use_validations (id, use_id) values ($1, $2)",
         Uuid::new_v4(),

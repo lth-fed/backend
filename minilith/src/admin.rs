@@ -3039,18 +3039,22 @@ impl Router {
             where purchases.product_id = $1"#,
             id,
         )
-        .map(|row| {
-            (
+        .map(|row| -> MinilithResult<(Uuid, AdminPurchasedAddon)> {
+            Ok((
                 row.purchase_id,
                 AdminPurchasedAddon {
                     addon_id: row.addon_id,
                     selected_options: row.selected_options,
-                    selected_text: row.selected_text,
+                    selected_text: self
+                        .decrypt_addon_text(row.selected_text)
+                        .wrap_err_encryption("purchased add-on text")?,
                 },
-            )
+            ))
         })
         .fetch_all(&self.db)
         .await?
+        .into_iter()
+        .collect::<MinilithResult<Vec<_>>>()?
         .into_iter()
         .fold(
             HashMap::<Uuid, Vec<AdminPurchasedAddon>>::new(),

@@ -20,7 +20,74 @@ const ACCOUNTING_POLL_INTERVAL: Duration = Duration::from_hours(1);
 ///
 /// DB errors.
 pub async fn initial_checks(ctx: &ContextWrapper) -> MinilithResult<()> {
+    encrypt_plaintext_addon_texts(ctx).await?;
     check_unpaid_transactions(ctx).await
+}
+
+/// Encrypts add-on text written before it was encrypted, which the migration that introduced
+/// encryption left in `selected_text_plaintext` (the key is the service's, so SQL can't). Each row
+/// is written only while its plaintext is still there, so replicas starting together don't clash.
+/// Runs before serving: until it has, such text reads as empty.
+///
+/// # Errors
+///
+/// DB errors.
+pub(crate) async fn encrypt_plaintext_addon_texts(ctx: &ContextWrapper) -> MinilithResult<()> {
+    let purchased = sqlx::query!(
+        r#"select purchase_id, addon_id, selected_text_plaintext as "text!"
+        from purchased_product_addons where selected_text_plaintext is not null"#
+    )
+    .fetch_all(&ctx.db)
+    .await?;
+    for row in purchased {
+        sqlx::query!(
+            "update purchased_product_addons
+            set selected_text = $3, selected_text_plaintext = null
+            where purchase_id = $1 and addon_id = $2 and selected_text_plaintext is not null",
+            row.purchase_id,
+            row.addon_id,
+            ctx.encrypt_addon_text(&row.text),
+        )
+        .execute(&ctx.db)
+        .await?;
+    }
+    let reserved = sqlx::query!(
+        r#"select reservation_id, addon_id, selected_text_plaintext as "text!"
+        from product_reservation_addons where selected_text_plaintext is not null"#
+    )
+    .fetch_all(&ctx.db)
+    .await?;
+    for row in reserved {
+        sqlx::query!(
+            "update product_reservation_addons
+            set selected_text = $3, selected_text_plaintext = null
+            where reservation_id = $1 and addon_id = $2 and selected_text_plaintext is not null",
+            row.reservation_id,
+            row.addon_id,
+            ctx.encrypt_addon_text(&row.text),
+        )
+        .execute(&ctx.db)
+        .await?;
+    }
+    let sold = sqlx::query!(
+        r#"select item_id, addon_id, selected_text_plaintext as "text!"
+        from physical_sale_item_addons where selected_text_plaintext is not null"#
+    )
+    .fetch_all(&ctx.db)
+    .await?;
+    for row in sold {
+        sqlx::query!(
+            "update physical_sale_item_addons
+            set selected_text = $3, selected_text_plaintext = null
+            where item_id = $1 and addon_id = $2 and selected_text_plaintext is not null",
+            row.item_id,
+            row.addon_id,
+            ctx.encrypt_addon_text(&row.text),
+        )
+        .execute(&ctx.db)
+        .await?;
+    }
+    Ok(())
 }
 async fn check_unpaid_transactions(ctx: &ContextWrapper) -> MinilithResult<()> {
     let unpaid_transactions = sqlx::query_scalar!(
@@ -336,5 +403,81 @@ pub fn spawn(ctx: &ContextWrapper) {
                 tokio::time::sleep(ACCOUNTING_POLL_INTERVAL).await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use uuid::Uuid;
+
+    use super::encrypt_plaintext_addon_texts;
+    use crate::Context;
+
+    /// Text the migration left in plain text is encrypted once, and empty text stays empty bytes.
+    #[sqlx::test(fixtures("../src/fixtures/ticket_capacity.sql"))]
+    async fn plaintext_addon_text_is_encrypted_on_startup(db: sqlx::PgPool) {
+        let ctx = Arc::new(Context::new(Some(db.clone().into()), false).await.unwrap());
+        let product = Uuid::parse_str("00000000-0000-0000-0000-000000000004").unwrap();
+        let purchase = Uuid::new_v4();
+        sqlx::query!(
+            "insert into purchases (id, product_id, paid_price, purchaser_id, owner_id, purchased_at)
+            values ($1, $2, 0::money, 'test:purchase-flow-1', 'test:purchase-flow-1', now())",
+            purchase,
+            product,
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let (text_addon, empty_addon) = (Uuid::new_v4(), Uuid::new_v4());
+        for addon in [text_addon, empty_addon] {
+            sqlx::query!(
+                "insert into product_addons
+                    (id, set_id, idx, name, multiple_alternatives, has_text_field, required)
+                values ($1, $2, 0, '{}', false, true, false)",
+                addon,
+                product,
+            )
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        sqlx::query!(
+            "insert into purchased_product_addons
+                (addon_id, purchase_id, selected_options, selected_options_prices, selected_text,
+                    selected_text_plaintext)
+            values ($1, $3, '{}', '{}', '', 'Vegan'), ($2, $3, '{}', '{}', '', null)",
+            text_addon,
+            empty_addon,
+            purchase,
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        // Twice, as replicas starting together would.
+        encrypt_plaintext_addon_texts(&ctx).await.unwrap();
+        encrypt_plaintext_addon_texts(&ctx).await.unwrap();
+
+        let rows = sqlx::query!(
+            "select addon_id, selected_text, selected_text_plaintext
+            from purchased_product_addons where purchase_id = $1",
+            purchase,
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        for row in rows {
+            assert_eq!(row.selected_text_plaintext, None);
+            let text = ctx.decrypt_addon_text(row.selected_text.clone()).unwrap();
+            if row.addon_id == text_addon {
+                assert_eq!(text, "Vegan");
+                assert_ne!(row.selected_text, b"Vegan");
+            } else {
+                assert!(row.selected_text.is_empty());
+                assert_eq!(text, "");
+            }
+        }
     }
 }

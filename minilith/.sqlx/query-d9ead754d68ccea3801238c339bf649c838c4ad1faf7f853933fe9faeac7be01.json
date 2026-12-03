@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select reservation_id, addon_id, selected_text_plaintext as \"text!\"\n        from product_reservation_addons where selected_text_plaintext is not null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reservation_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "addon_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "text!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d9ead754d68ccea3801238c339bf649c838c4ad1faf7f853933fe9faeac7be01"
+}

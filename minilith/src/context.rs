@@ -352,6 +352,26 @@ impl Context {
         String::from_utf8(decrypted_data).ok()
     }
 
+    /// Encrypts an add-on's free text (`selected_text`). No text stays empty bytes, so the many
+    /// add-ons without text (the base price among them) cost nothing to store or read.
+    #[must_use]
+    pub fn encrypt_addon_text(&self, text: &str) -> Vec<u8> {
+        if text.is_empty() {
+            Vec::new()
+        } else {
+            self.encrypt(text)
+        }
+    }
+    /// Reads what [`Self::encrypt_addon_text`] wrote: empty bytes are no text.
+    #[must_use]
+    pub fn decrypt_addon_text(&self, encrypted: Vec<u8>) -> Option<String> {
+        if encrypted.is_empty() {
+            Some(String::new())
+        } else {
+            self.decrypt_string(encrypted)
+        }
+    }
+
     pub fn transactions_get(&self, endpoint: impl AsRef<str>) -> reqwest::RequestBuilder {
         self.transactions_client
             .get(format!("{}{}", self.transactions_api, endpoint.as_ref()))

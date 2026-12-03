@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n            purchased_product_addons.purchase_id as \"purchase_id\",\n            product_addons.id as \"addon_id\",\n            product_addons.name as \"addon_name: DIS\",\n            product_addons.multiple_alternatives as \"multiple_alternatives\",\n            product_addons.has_text_field as \"has_text_field\",\n            product_addons.required as \"required\",\n            product_addons.is_dietary_preferences as \"is_dietary_preferences\",\n            purchased_product_addons.selected_options as \"selected_options\",\n            purchased_product_addons.selected_text as \"selected_text\"\n        from purchases\n        inner join purchased_product_addons on\n            purchased_product_addons.purchase_id = purchases.id\n        inner join product_addons on\n            product_addons.id = purchased_product_addons.addon_id\n        where exists (\n            select 1 from purchase_transactions history\n            where history.purchase_id = purchases.id\n            and history.buyer_id = $1\n        )\n        order by product_addons.idx\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "purchase_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "addon_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "addon_name: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 3,
+        "name": "multiple_alternatives",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "has_text_field",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "required",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_dietary_preferences",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "selected_options",
+        "type_info": "Int4Array"
+      },
+      {
+        "ordinal": 8,
+        "name": "selected_text",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b0a628369546403901449473ee895f45db96f810f02415c3ad3e10ccb957c133"
+}

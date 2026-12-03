@@ -39,7 +39,15 @@ struct Me {
     groups: Vec<MyGroup>,
     /// Groups this user directly administers.
     admin_group_ids: Vec<Uuid>,
+    /// The user's saved dietary preferences, one free-text line each, which the apps fill into a
+    /// product's dietary-preferences add-on (`Addon::is_dietary_preferences`). `None` until the
+    /// user answers (the apps then ask), empty when they have none.
+    dietary_preferences: Option<Vec<String>>,
 }
+
+/// At most this many lines, each at most [`MAX_DIETARY_LINE_CHARS`] characters.
+const MAX_DIETARY_LINES: usize = 20;
+const MAX_DIETARY_LINE_CHARS: usize = 200;
 
 #[derive(Debug, Object)]
 struct Notification {
@@ -145,6 +153,18 @@ impl Router {
         .fetch_all(&self.db)
         .await?;
 
+        let dietary_preferences = user
+            .dietary_preferences
+            .map(|encrypted| {
+                let json = self
+                    .decrypt_string(encrypted)
+                    .wrap_err_encryption("USER_ME_DIETARY_PREFERENCES")?;
+                serde_json::from_str::<Vec<String>>(&json)
+                    .ok()
+                    .wrap_err_encryption("USER_ME_DIETARY_PREFERENCES json")
+            })
+            .transpose()?;
+
         Ok(Json(Me {
             id: user.id,
             name: self
@@ -156,7 +176,69 @@ impl Router {
             creation: user.creation,
             groups,
             admin_group_ids,
+            dietary_preferences,
         }))
+    }
+
+    /// Saves the user's dietary preferences: free-text lines, an empty list meaning "none". They
+    /// are health or religious data (GDPR art. 9), so apps save them only with the user's explicit
+    /// consent. Lines are trimmed; blank ones are dropped.
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB. BAD (`dietary_preferences`) for more than 20 lines, a line over 200 characters,
+    /// or a line break inside a line.
+    #[oai(path = "/dietary-preferences", method = "put")]
+    async fn update_dietary_preferences(
+        &self,
+        user: User,
+        Json(lines): Json<Vec<String>>,
+    ) -> MinilithResult<()> {
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if lines.len() > MAX_DIETARY_LINES
+            || lines.iter().any(|line| {
+                line.chars().count() > MAX_DIETARY_LINE_CHARS || line.contains(['\n', '\r'])
+            })
+        {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "invalid dietary preferences: too many lines, a line too long or a line break",
+                "dietary_preferences",
+            ));
+        }
+        let json = serde_json::to_string(&lines)
+            .ok()
+            .wrap_err_internal("could not serialise dietary preferences")?;
+        sqlx::query!(
+            "update users set dietary_preferences = $1 where id = $2",
+            self.encrypt(&json),
+            user.get_id(),
+        )
+        .execute(&self.db)
+        .await?;
+        Ok(())
+    }
+
+    /// Deletes the user's dietary preferences, withdrawing consent to keep them. The apps ask
+    /// again before the next purchase that has a dietary-preferences add-on. Purchases already
+    /// made keep the text they were bought with.
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB.
+    #[oai(path = "/dietary-preferences", method = "delete")]
+    async fn delete_dietary_preferences(&self, user: User) -> MinilithResult<()> {
+        sqlx::query!(
+            "update users set dietary_preferences = null where id = $1",
+            user.get_id(),
+        )
+        .execute(&self.db)
+        .await?;
+        Ok(())
     }
 
     /// Stores the user's preferred language. It must be non-empty & consist of "0-9a-z-".

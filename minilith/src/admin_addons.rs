@@ -116,6 +116,41 @@ pub async fn save_base_price_addon(
     Ok(())
 }
 
+/// The dietary-preferences add-on is free text without options (the apps fill it with the buyer's
+/// saved lines), and a set has at most one.
+async fn check_dietary_preferences_addon(
+    txn: &mut Transaction<'_>,
+    set_id: Uuid,
+    addon: &AvailableAddon,
+) -> MinilithResult<()> {
+    if !addon.inner.is_dietary_preferences {
+        return Ok(());
+    }
+    if !addon.inner.has_text_field || !addon.options.is_empty() {
+        return Err(MinilithEndpointError::bad_frontend_code(
+            "the dietary preferences addon must be free text without options",
+            "is_dietary_preferences",
+        ));
+    }
+    let other = sqlx::query_scalar!(
+        r#"select exists (
+            select 1 from product_addons
+            where set_id = $1 and is_dietary_preferences and id <> $2
+        ) as "exists!""#,
+        set_id,
+        addon.inner.id
+    )
+    .fetch_one(&mut txn.executor())
+    .await?;
+    if other {
+        return Err(MinilithEndpointError::bad_frontend_code(
+            "this addon set already has a dietary preferences addon",
+            "is_dietary_preferences",
+        ));
+    }
+    Ok(())
+}
+
 /// Callers hold the activity lock, also used by purchasing and ticket editing.
 pub(crate) async fn save_addon(
     txn: &mut Transaction<'_>,
@@ -134,6 +169,7 @@ pub(crate) async fn save_addon(
             "",
         ));
     }
+    check_dietary_preferences_addon(txn, set_id, addon).await?;
     // Once an addon has been sold, only its name may change: purchases snapshot the selection by
     // option index and the bookkeeping split, so their meaning must not move.
     let has_purchases = sqlx::query_scalar!(
@@ -169,21 +205,25 @@ pub(crate) async fn save_addon(
                 "",
             ));
         }
+        // Whether it is the dietary-preferences add-on doesn't change what was bought (text stays
+        // text), so it may change like the name.
         sqlx::query!(
-            "update product_addons set name = $2 where id = $1",
+            "update product_addons set name = $2, is_dietary_preferences = $3 where id = $1",
             addon.inner.id,
-            addon.inner.name.to_json_value()
+            addon.inner.name.to_json_value(),
+            addon.inner.is_dietary_preferences
         )
         .execute(&mut txn.executor())
         .await?;
         return Ok(());
     }
-    sqlx::query!(r#"insert into product_addons (id, set_id, idx, name, multiple_alternatives, has_text_field, required)
-        values ($1, $2, coalesce((select max(idx) + 1 from product_addons where set_id = $2), 0), $3, $4, $5, $6)
+    sqlx::query!(r#"insert into product_addons (id, set_id, idx, name, multiple_alternatives, has_text_field, required, is_dietary_preferences)
+        values ($1, $2, coalesce((select max(idx) + 1 from product_addons where set_id = $2), 0), $3, $4, $5, $6, $7)
         on conflict (id) do update set name = excluded.name, multiple_alternatives = excluded.multiple_alternatives,
-            has_text_field = excluded.has_text_field, required = excluded.required"#,
+            has_text_field = excluded.has_text_field, required = excluded.required,
+            is_dietary_preferences = excluded.is_dietary_preferences"#,
         addon.inner.id, set_id, addon.inner.name.to_json_value(), addon.inner.multiple_alternatives,
-        addon.inner.has_text_field, addon.inner.required).execute(&mut txn.executor()).await?;
+        addon.inner.has_text_field, addon.inner.required, addon.inner.is_dietary_preferences).execute(&mut txn.executor()).await?;
     sqlx::query!(
         "delete from product_addon_options where product_addon_id = $1",
         addon.inner.id
@@ -256,4 +296,75 @@ async fn write_addon_bookkeeping(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::InternationalizedString as IS;
+    use crate::product::{Addon, AddonOption};
+
+    fn name(sv: &str, en: &str) -> IS {
+        IS([("sv", sv), ("en", en)]
+            .into_iter()
+            .map(|(lang, text)| (lang.to_owned(), text.to_owned()))
+            .collect())
+    }
+
+    fn dietary(id: Uuid, has_text_field: bool, options: Vec<AddonOption>) -> AvailableAddon {
+        AvailableAddon {
+            inner: Addon {
+                id,
+                name: name("Matpreferens", "Dietary preferences"),
+                multiple_alternatives: false,
+                has_text_field,
+                required: false,
+                is_dietary_preferences: true,
+            },
+            options,
+        }
+    }
+
+    /// The flagged add-on is free text without options, and a set has only one.
+    #[sqlx::test(fixtures("../src/fixtures/ticket_capacity.sql"))]
+    async fn dietary_preferences_addon_is_free_text_and_unique(db: sqlx::PgPool) {
+        let db = sqlx_tracing::Pool::from(db);
+        let set = Uuid::parse_str("00000000-0000-0000-0000-000000000004").unwrap();
+        let option = AddonOption {
+            id: Uuid::new_v4(),
+            idx: 0,
+            name: name("Vegan", "Vegan"),
+            price: 0,
+            bookkeeping_prices: Vec::new(),
+            bookkeeping_price_categories: Vec::new(),
+        };
+
+        let mut txn = db.begin().await.unwrap();
+        assert!(
+            save_addon(&mut txn, set, &dietary(Uuid::new_v4(), false, Vec::new()))
+                .await
+                .is_err(),
+            "without a text field"
+        );
+        assert!(
+            save_addon(&mut txn, set, &dietary(Uuid::new_v4(), true, vec![option]))
+                .await
+                .is_err(),
+            "with options"
+        );
+        let first = Uuid::new_v4();
+        save_addon(&mut txn, set, &dietary(first, true, Vec::new()))
+            .await
+            .unwrap();
+        // Saving the same add-on again is fine; a second one in the set isn't.
+        save_addon(&mut txn, set, &dietary(first, true, Vec::new()))
+            .await
+            .unwrap();
+        assert!(
+            save_addon(&mut txn, set, &dietary(Uuid::new_v4(), true, Vec::new()))
+                .await
+                .is_err(),
+            "a second one in the set"
+        );
+    }
 }

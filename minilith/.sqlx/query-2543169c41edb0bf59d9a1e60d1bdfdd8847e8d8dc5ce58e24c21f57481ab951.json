@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into product_addons\n                    (id, set_id, idx, name, multiple_alternatives, has_text_field, required)\n                values ($1, $2, 0, '{}', false, true, false)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2543169c41edb0bf59d9a1e60d1bdfdd8847e8d8dc5ce58e24c21f57481ab951"
+}

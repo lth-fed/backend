@@ -806,6 +806,7 @@ impl AppRouter {
                 product_addons.multiple_alternatives,
                 product_addons.has_text_field,
                 product_addons.required,
+                product_addons.is_dietary_preferences,
                 purchased_product_addons.selected_options,
                 purchased_product_addons.selected_text
             from purchases
@@ -817,8 +818,8 @@ impl AppRouter {
             order by product_addons.idx"#,
             id
         )
-        .map(|row| {
-            (
+        .map(|row| -> MinilithResult<(Uuid, PurchasedAddon)> {
+            Ok((
                 row.purchase_id,
                 PurchasedAddon {
                     inner: super::models::Addon {
@@ -827,15 +828,20 @@ impl AppRouter {
                         multiple_alternatives: row.multiple_alternatives,
                         has_text_field: row.has_text_field,
                         required: row.required,
+                        is_dietary_preferences: row.is_dietary_preferences,
                     },
                     selected_options: row.selected_options,
-                    selected_text: row.selected_text,
+                    selected_text: self
+                        .decrypt_addon_text(row.selected_text)
+                        .wrap_err_encryption("purchased add-on text")?,
                     options: Vec::new(),
                 },
-            )
+            ))
         })
         .fetch_all(&self.db)
         .await?
+        .into_iter()
+        .collect::<MinilithResult<Vec<_>>>()?
         .into_iter()
         .fold(std::collections::HashMap::new(), |mut map, (id, addon)| {
             map.entry(id).or_default().push(addon);

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update physical_sale_item_addons\n            set selected_text = $3, selected_text_plaintext = null\n            where item_id = $1 and addon_id = $2 and selected_text_plaintext is not null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e1480cb008a0b83600a458a2d88c23ea458489255644b57426674a7af788549c"
+}

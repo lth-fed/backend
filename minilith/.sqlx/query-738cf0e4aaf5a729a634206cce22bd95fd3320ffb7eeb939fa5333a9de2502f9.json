@@ -8,7 +8,7 @@
         "Uuid",
         "Uuid",
         "Int4Array",
-        "Text"
+        "Bytea"
       ]
     },
     "nullable": []

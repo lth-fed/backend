@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into purchases (id, product_id, paid_price, purchaser_id, owner_id, purchased_at)\n            values ($1, $2, 0::money, 'test:purchase-flow-1', 'test:purchase-flow-1', now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2bf1b05b709380caecc277452bfe6a724bb53fd0d0048ca73b72bcbaad35317a"
+}

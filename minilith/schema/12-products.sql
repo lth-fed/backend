@@ -94,8 +94,16 @@ create table product_addons (
     required boolean not null,
     -- the mandatory, customer-invisible add-on holding the product's own price
     -- (one per set, sets are per product, so one per product)
-    is_base_price boolean not null default false
+    is_base_price boolean not null default false,
+    -- the add-on the apps fill from the buyer's saved dietary preferences (`users`), at most one
+    -- per set
+    is_dietary_preferences boolean not null default false,
+    constraint dietary_preferences_is_free_text check (
+        not is_dietary_preferences or (has_text_field and not is_base_price)
+    )
 );
+create unique index product_addons_one_dietary_per_set on product_addons (set_id)
+    where is_dietary_preferences;
 -- which addons a product offers
 create table product_addon_links (
     product_id uuid not null references products(id) on delete cascade,
@@ -192,7 +200,10 @@ create table physical_sale_item_addons (
     addon_id uuid not null references product_addons(id),
     selected_options integer[] not null,
     selected_options_prices money[] not null,
-    selected_text text not null,
+    -- encrypted with the service key (`Context::encrypt`); empty bytes for no text
+    selected_text bytea not null,
+    -- text written before it was encrypted, until startup encrypts it into `selected_text`
+    selected_text_plaintext text,
     primary key (item_id, addon_id),
     constraint sale_addon_lengths_consistent check (
         cardinality(selected_options) = cardinality(selected_options_prices)
@@ -272,7 +283,10 @@ create table purchased_product_addons (
     selected_options integer[] not null,
     selected_options_prices money[] not null,
     constraint lengths_consistent check (cardinality(selected_options) = cardinality(selected_options_prices)),
-    selected_text text not null,
+    -- encrypted with the service key (`Context::encrypt`); empty bytes for no text
+    selected_text bytea not null,
+    -- text written before it was encrypted, until startup encrypts it into `selected_text`
+    selected_text_plaintext text,
     primary key (purchase_id, addon_id)
 );
 
@@ -360,7 +374,10 @@ create table product_reservation_addons (
     selected_options integer[] not null,
     selected_options_prices money[] not null,
     constraint lengths_consistent check (cardinality(selected_options) = cardinality(selected_options_prices)),
-    selected_text text not null,
+    -- encrypted with the service key (`Context::encrypt`); empty bytes for no text
+    selected_text bytea not null,
+    -- text written before it was encrypted, until startup encrypts it into `selected_text`
+    selected_text_plaintext text,
     primary key (reservation_id, addon_id)
 );
 

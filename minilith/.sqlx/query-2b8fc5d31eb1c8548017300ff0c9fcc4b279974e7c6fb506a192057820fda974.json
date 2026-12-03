@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into purchased_product_addons\n                (addon_id, purchase_id, selected_options, selected_options_prices, selected_text,\n                    selected_text_plaintext)\n            values ($1, $3, '{}', '{}', '', 'Vegan'), ($2, $3, '{}', '{}', '', null)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b8fc5d31eb1c8548017300ff0c9fcc4b279974e7c6fb506a192057820fda974"
+}
