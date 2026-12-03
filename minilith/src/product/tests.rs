@@ -452,3 +452,92 @@ async fn cannot_purchase_ticket_after_activity_ends(db: sqlx::PgPool) {
             .is_err()
     );
 }
+
+/// `price_min` adds the cheapest option of each required add-on without a text field; `price_max`
+/// adds the most expensive option of every add-on.
+#[sqlx::test(fixtures("../fixtures/ticket_capacity.sql"))]
+async fn price_range_counts_required_addons_at_their_cheapest(db: sqlx::PgPool) {
+    use sqlx::postgres::types::PgMoney;
+
+    let db = sqlx_tracing::Pool::from(db);
+    let product = Uuid::parse_str("00000000-0000-0000-0000-000000000004").unwrap();
+    let plain = Uuid::parse_str("00000000-0000-0000-0000-000000000005").unwrap();
+    sqlx::query!(
+        "update product_addon_options set price = $2
+        where product_addon_id = (select id from product_addons
+            where set_id = $1 and is_base_price)",
+        product,
+        PgMoney(25_000),
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    // (required, has a text field, option prices in öre)
+    let addons: [(bool, bool, &[i64]); 5] = [
+        (true, false, &[0, 2_000]),
+        (true, false, &[5_000, 3_000]),
+        (true, true, &[4_000]),
+        (false, false, &[1_500]),
+        (true, false, &[]),
+    ];
+    for (idx, (required, has_text_field, prices)) in addons.into_iter().enumerate() {
+        let addon = Uuid::new_v4();
+        sqlx::query!(
+            "insert into product_addons
+                (id, set_id, idx, name, multiple_alternatives, has_text_field, required)
+            values ($1, $2, $3, '{}'::jsonb, false, $4, $5)",
+            addon,
+            product,
+            i32::try_from(idx).unwrap(),
+            has_text_field,
+            required,
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query!(
+            "insert into product_addon_links (product_id, addon_id) values ($1, $2)",
+            product,
+            addon,
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        for (option_idx, price) in prices.iter().enumerate() {
+            sqlx::query!(
+                "insert into product_addon_options (id, product_addon_id, idx, name, price)
+                values ($1, $2, $3, '{}'::jsonb, $4)",
+                Uuid::new_v4(),
+                addon,
+                i32::try_from(option_idx).unwrap(),
+                PgMoney(*price),
+            )
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+    }
+    let range = |id: Uuid| {
+        let db = db.clone();
+        async move {
+            let row = sqlx::query!(
+                r#"select price_min as "price_min!", price_max as "price_max!"
+                from product_price_ranges where product_id = $1"#,
+                id,
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            (row.price_min.0, row.price_max.0)
+        }
+    };
+
+    // 250 + 0 + 30 (the text-field add-on, the optional one and the empty one add nothing).
+    // 250 + 20 + 50 + 40 + 15.
+    assert_eq!(range(product).await, (28_000, 37_500));
+    assert_eq!(
+        range(plain).await,
+        (0, 0),
+        "no add-ons: the base price both ways"
+    );
+}

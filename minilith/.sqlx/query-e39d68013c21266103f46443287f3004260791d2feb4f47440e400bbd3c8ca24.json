@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select price_min as \"price_min!\", price_max as \"price_max!\"\n                from product_price_ranges where product_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "price_min!",
+        "type_info": "Money"
+      },
+      {
+        "ordinal": 1,
+        "name": "price_max!",
+        "type_info": "Money"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "e39d68013c21266103f46443287f3004260791d2feb4f47440e400bbd3c8ca24"
+}

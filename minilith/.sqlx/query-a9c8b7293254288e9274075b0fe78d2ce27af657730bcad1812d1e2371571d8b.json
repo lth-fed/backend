@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into product_addon_options (id, product_addon_id, idx, name, price)\n                values ($1, $2, $3, '{}'::jsonb, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Money"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a9c8b7293254288e9274075b0fe78d2ce27af657730bcad1812d1e2371571d8b"
+}

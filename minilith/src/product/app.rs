@@ -56,9 +56,14 @@ pub struct AppProduct {
     pub name: IS,
     pub description: IS,
     pub image_url: Option<String>,
-    /// The product's own (base) price.
+    /// The product's own price, without any add-on: what a purchase total starts from before the
+    /// chosen options are added.
+    pub price_base: i64,
+    /// What the product costs at the least, and the price to show: its base price plus the
+    /// cheapest option of every required add-on without a text field (text alone answers one).
     pub price_min: i64,
-    /// Base price plus the most expensive option of every add-on.
+    /// Base price plus the most expensive option of every add-on. Above `price_min`, show the
+    /// price as "from `price_min`".
     pub price_max: i64,
     pub max_uses: i32,
     /// `None` when the stock is not managed automatically (physical sales only).
@@ -285,6 +290,8 @@ async fn load_products(
             product.name as "name!: DIS",
             product.description as "description!: DIS",
             image.url as "image_url?",
+            (select base.price from product_base_prices base
+                where base.product_id = product.id) as "price_base!",
             (select range.price_min from product_price_ranges range
                 where range.product_id = product.id) as "price_min!",
             (select range.price_max from product_price_ranges range
@@ -392,6 +399,7 @@ async fn load_products(
         name: row.name.0,
         description: row.description.0,
         image_url: row.image_url,
+        price_base: row.price_base.0,
         price_min: row.price_min.0,
         price_max: row.price_max.0,
         max_uses: row.max_uses,
@@ -813,7 +821,9 @@ impl AppRouter {
                 on purchased_product_addons.purchase_id = purchases.id
             inner join product_addons
                 on product_addons.id = purchased_product_addons.addon_id
-            where purchases.owner_id = $1 or purchases.purchaser_id = $1
+            where (purchases.owner_id = $1 or purchases.purchaser_id = $1)
+            -- the base price is bookkeeping, not something the customer picked
+            and not product_addons.is_base_price
             order by product_addons.idx"#,
             id
         )
