@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select resale_start, resale_stop, kind.kind as \"kind!: ProductKind\",\n            (purchases.refunded_id is not null) as \"refunded!\",\n            exists (select 1 from purchase_uses\n                where purchase_id = purchases.id) as \"used!\",\n            exists (\n                select 1 from purchase_use_validations validation\n                where validation.use_id = (\n                    select used.id from purchase_uses used\n                    where used.purchase_id = purchases.id\n                    order by used.timestamp desc, used.id desc\n                    limit 1\n                )\n            ) as \"last_use_validated!\"\n            from purchases\n            inner join products kind on kind.id = purchases.product_id\n            where purchases.id = $1 and owner_id = $2\n            for update of purchases",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "resale_start",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "resale_stop",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!: ProductKind",
+        "type_info": {
+          "Custom": {
+            "name": "product_kind",
+            "kind": {
+              "Enum": [
+                "ticket",
+                "normal",
+                "questionnaire",
+                "activity_visibility"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "refunded!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "used!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_use_validated!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9f9fdab86376433eb0bd8996e6e32b55dd81049d70fa62c5d91607ddc52befba"
+}

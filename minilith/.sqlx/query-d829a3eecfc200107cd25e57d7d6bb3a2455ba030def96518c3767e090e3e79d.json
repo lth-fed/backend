@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select (\n            exists (\n                select 1\n                from group_memberships\n                inner join groups member_group on member_group.id = group_memberships.group_id\n                inner join product_allowed_groups tk_ag on tk_ag.product_id = $1\n                inner join groups allowed_group on allowed_group.id = tk_ag.group_id\n                    and allowed_group.path @> member_group.path\n\n                where group_memberships.user_id = $2\n                and (\n                    not group_memberships.specific\n                    or tk_ag.group_id = group_memberships.group_id\n                )\n            )\n            or exists (\n                select 1 from product_buyers\n                where product_id = $1 and user_id = $2\n            )\n        ) and not exists (\n            select 1\n            from product_activity_assignments assignment\n            inner join activities ended on ended.id = assignment.activity_id\n            where assignment.product_id = $1 and ended.time_end <= now()\n        ) as \"may_purchase!\",\n        (\n            exists (\n                select 1 from products target\n                where target.id = $1 and target.tickets_require_other\n            )\n            and exists (\n                select 1 from product_activity_assignments\n                where product_id = $1\n            )\n            and not exists (\n                select 1\n                from purchases owned\n                inner join products owned_product on owned_product.id = owned.product_id\n                inner join product_activity_assignments owned_assignment\n                    on owned_assignment.product_id = owned.product_id\n                where owned.owner_id = $2\n                and owned_product.kind = 'ticket'\n                and owned.refunded_id is null\n                and owned_assignment.activity_id in (\n                    select activity_id from product_activity_assignments\n                    where product_id = $1\n                )\n            )\n        ) as \"requires_other!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "may_purchase!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "requires_other!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "d829a3eecfc200107cd25e57d7d6bb3a2455ba030def96518c3767e090e3e79d"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select\n                purchased_product_addons.purchase_id as \"purchase_id\",\n                product_addons.id as \"addon_id\",\n                product_addons.name as \"addon_name: DIS\",\n                product_addons.multiple_alternatives as \"multiple_alternatives\",\n                product_addons.has_text_field as \"has_text_field\",\n                product_addons.required as \"required\",\n                product_addons.is_dietary_preferences as \"is_dietary_preferences\",\n                purchased_product_addons.selected_options as \"selected_options\",\n                purchased_product_addons.selected_text as \"selected_text\"\n            from purchased_product_addons\n            inner join product_addons on\n                product_addons.id = purchased_product_addons.addon_id\n            where purchased_product_addons.purchase_id = $1\n            order by product_addons.idx\n            ",
+  "query": "select\n                purchased_product_addons.purchase_id as \"purchase_id\",\n                product_addons.id as \"addon_id\",\n                product_addons.name as \"addon_name: DIS\",\n                product_addons.multiple_alternatives as \"multiple_alternatives\",\n                product_addons.has_text_field as \"has_text_field\",\n                product_addons.required as \"required\",\n                product_addons.is_dietary_preferences as \"is_dietary_preferences\",\n                purchased_product_addons.selected_options as \"selected_options\",\n                purchased_product_addons.selected_text as \"selected_text\"\n            from purchased_product_addons\n            inner join product_addons on\n                product_addons.id = purchased_product_addons.addon_id\n            where purchased_product_addons.purchase_id = $1\n            and not product_addons.is_base_price\n            order by product_addons.idx\n            ",
   "describe": {
     "columns": [
       {
@@ -66,5 +66,5 @@
       false
     ]
   },
-  "hash": "d58e9ee8910786300d2991037b2347d67f7110d87f945aa57633dfb0492bab56"
+  "hash": "aff39a2b5fe16713f6a4a37fa6be4e4d00295e3b04a72602684b8ea7f4b7a220"
 }
