@@ -1,2 +1,0 @@
-[env]
-BINDGEN_EXTRA_CLANG_ARGS = "-include xmlsec/exports.h -include xmlsec/dl.h"

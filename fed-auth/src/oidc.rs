@@ -39,7 +39,14 @@ const TEKNOLOGAPPEN_ALLOWED_DOMAINS: &[&str] = &[
 /// `(client_id, allowed_domains[])[]`.
 const ALLOWED_DOMAINS: &[(&str, &[&str])] = &[
     ("teknologappen", TEKNOLOGAPPEN_ALLOWED_DOMAINS),
-    ("esek", &["https://auth.esek.se", "https://ahs.esek.se", "https://auth-middleware.esek.se"]),
+    (
+        "esek",
+        &[
+            "https://auth.esek.se",
+            "https://ahs.esek.se",
+            "https://auth-middleware.esek.se",
+        ],
+    ),
     ("fsek", &["https://fsektionen.se"]),
     ("dsek", &["https://auth.dsek.se", "https://dsek.se"]),
 ];
@@ -784,35 +791,23 @@ impl MainRouter {
     ) -> Result<(String, String), Response<AuthorizeResponse>> {
         Ok(match provider {
             "lu" => {
-                let req = self
-                    .service_provider
-                    .make_authentication_request(
-                        "https://idpv4.lu.se/idp/profile/SAML2/Redirect/SSO",
-                    )
-                    .map_err(|err| {
-                        error!(?err, "Failed to make LU SSO request");
-                        oauth2error_redirect(OAuth2ErrorKind::Internal, "lu sso saml2 error", ctx)
-                    })?;
-                let redirect = req
-                    .signed_redirect("", &self.saml_private_key)
-                    .ok()
-                    .flatten()
-                    .ok_or_else(|| {
-                        error!("Failed to create LU SSO link");
-                        oauth2error_redirect(OAuth2ErrorKind::Internal, "lu sso saml2 error", ctx)
-                    })?;
-                sqlx::query!(
-                    "insert into saml2_request_id_cache (id) values ($1)",
-                    req.id
-                )
-                .execute(&self.db)
-                .await
-                .map_err(|error| {
-                    drop(MinilithEndpointError::from(error));
-                    oauth2error_redirect(OAuth2ErrorKind::Internal, "insert to cache failed", ctx)
+                let (id, redirect) = self.saml.authn_redirect().map_err(|error| {
+                    drop(error);
+                    oauth2error_redirect(OAuth2ErrorKind::Internal, "lu sso saml2 error", ctx)
                 })?;
-                tracing::debug!("Added ID {} to saml2 request id cache", req.id);
-                (req.id, redirect.to_string())
+                sqlx::query!("insert into saml2_request_id_cache (id) values ($1)", id)
+                    .execute(&self.db)
+                    .await
+                    .map_err(|error| {
+                        drop(MinilithEndpointError::from(error));
+                        oauth2error_redirect(
+                            OAuth2ErrorKind::Internal,
+                            "insert to cache failed",
+                            ctx,
+                        )
+                    })?;
+                tracing::debug!("Added ID {} to saml2 request id cache", id);
+                (id, redirect)
             }
             "email" => {
                 let code = Uuid::new_v4();

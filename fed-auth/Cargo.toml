@@ -12,21 +12,20 @@ path = "src/main.rs"
 argon2.workspace = true
 base64.workspace = true
 bin-common = { version = "0.1.0", path = "../bin-common" }
+chrono = "0.4"
 color-eyre.workspace = true
 dotenvy.workspace = true
 ed25519-dalek.workspace = true
 fed-auth-verifier.path = "../fed-auth-verifier"
+gamlastan = "0.11.0"
 jsonwebtoken.workspace = true
 minilith-errors = { version = "0.1.0", path = "../minilith-errors" }
-openssl = "0.10.79"
 opentelemetry.workspace = true
 opentelemetry-semantic-conventions.workspace = true
 poem.workspace = true
 poem-openapi.workspace = true
 rand.workspace = true
 reqwest.workspace = true
-#samael = "0.0.20"
-samael = { git = "https://github.com/njaremko/samael.git", rev = "2d27dfe4930c4632b202f32886a85b2d1f9226c2" }
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded = "0.7.1"
@@ -37,10 +36,6 @@ tokio = { workspace = true, features = ["fs", "rt-multi-thread", "macros", "sync
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
-# we need an xml library where we can change the structure and add stuff, while preserving all the data.
-# this seemed to be the only one to preserve e.g. prefixes (the `md` in `<md:Extensions>`).
-# tested: quick-xml, serde-xml-rs
-xmltree = { version = "0.12.0", features = ["attribute-order"] }
 
 [dev-dependencies]
 poem = { workspace = true, features = ["test"] }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id from saml2_request_id_cache",
+  "query": "delete from saml2_request_id_cache where id = $1 returning id",
   "describe": {
     "columns": [
       {
@@ -10,11 +10,13 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Text"
+      ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "c97d53a2e83c89df9a5e2d128e857c5cb2eccef304f35794c982637071ee4d76"
+  "hash": "4d3c15d8df32562a490642ee7bdaf051df331569bd052ac117bdd61055675d80"
 }

@@ -1,7 +1,5 @@
 You may need to run `createdb -h localhost -p 5432 -U postgres auth` when first starting this.
 
-You need to have `xmlsec1` installed to run this.
-
 Use the following to generate the required private key: `openssl genpkey -algorithm ed25519 -outform der | base64`.
 
 Use the following to generate the required SAML keys:
