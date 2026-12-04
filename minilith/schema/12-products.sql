@@ -203,6 +203,8 @@ create table physical_sale_item_addons (
     -- encrypted with the service key (`Context::encrypt`); empty bytes for no text
     selected_text bytea not null,
     -- text written before it was encrypted, until startup encrypts it into `selected_text`
+    -- TODO(cleanup): drop this column together with `runtime::encrypt_plaintext_addon_texts` once
+    -- every row has been encrypted (all values null).
     selected_text_plaintext text,
     primary key (item_id, addon_id),
     constraint sale_addon_lengths_consistent check (
@@ -286,6 +288,8 @@ create table purchased_product_addons (
     -- encrypted with the service key (`Context::encrypt`); empty bytes for no text
     selected_text bytea not null,
     -- text written before it was encrypted, until startup encrypts it into `selected_text`
+    -- TODO(cleanup): drop this column together with `runtime::encrypt_plaintext_addon_texts` once
+    -- every row has been encrypted (all values null).
     selected_text_plaintext text,
     primary key (purchase_id, addon_id)
 );
@@ -379,6 +383,8 @@ create table product_reservation_addons (
     -- encrypted with the service key (`Context::encrypt`); empty bytes for no text
     selected_text bytea not null,
     -- text written before it was encrypted, until startup encrypts it into `selected_text`
+    -- TODO(cleanup): drop this column together with `runtime::encrypt_plaintext_addon_texts` once
+    -- every row has been encrypted (all values null).
     selected_text_plaintext text,
     primary key (reservation_id, addon_id)
 );

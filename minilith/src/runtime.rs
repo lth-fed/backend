@@ -29,6 +29,12 @@ pub async fn initial_checks(ctx: &ContextWrapper) -> MinilithResult<()> {
 /// is written only while its plaintext is still there, so replicas starting together don't clash.
 /// Runs before serving: until it has, such text reads as empty.
 ///
+/// TODO(cleanup): once every `selected_text_plaintext` in `purchased_product_addons`,
+/// `product_reservation_addons` and `physical_sale_item_addons` is null, delete this function (and
+/// its call in `initial_checks` + the test below) and drop the three columns in a migration that
+/// raises if any plaintext is still present. A release must not run this function against a schema
+/// without the columns.
+///
 /// # Errors
 ///
 /// DB errors.
