@@ -300,33 +300,36 @@ async fn reservation_queue_promotion_moves_child_and_flow(db: sqlx::PgPool) {
 }
 
 #[sqlx::test(fixtures("../fixtures/ticket_capacity.sql"))]
-async fn purchase_flow_rejects_second_ticket_for_one_activity(db: sqlx::PgPool) {
+// The activity allows `max_tickets_per_user` (3 in the fixture) tickets per person.
+async fn purchase_flow_rejects_ticket_beyond_activity_limit(db: sqlx::PgPool) {
     let db = sqlx_tracing::Pool::from(db);
     let first = Uuid::parse_str("00000000-0000-0000-0000-000000000004").unwrap();
     let second = Uuid::parse_str("00000000-0000-0000-0000-000000000005").unwrap();
-    let purchase = Uuid::new_v4();
-    sqlx::query!(
-        "insert into purchases
-            (id, product_id, paid_price, purchaser_id, owner_id, purchased_at)
-            values ($1, $2, 0::money, $3, $3, now())",
-        purchase,
-        first,
-        "test:purchase-flow-1",
-    )
-    .execute(&db)
-    .await
-    .unwrap();
-    sqlx::query!(
-        "insert into purchase_transactions
-            (purchase_id, seller_id, buyer_id, completed_at, transaction_id)
-            values ($1, null, $2, now(), $3)",
-        purchase,
-        "test:purchase-flow-1",
-        Uuid::new_v4(),
-    )
-    .execute(&db)
-    .await
-    .unwrap();
+    for _ in 0..3 {
+        let purchase = Uuid::new_v4();
+        sqlx::query!(
+            "insert into purchases
+                (id, product_id, paid_price, purchaser_id, owner_id, purchased_at)
+                values ($1, $2, 0::money, $3, $3, now())",
+            purchase,
+            first,
+            "test:purchase-flow-1",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query!(
+            "insert into purchase_transactions
+                (purchase_id, seller_id, buyer_id, completed_at, transaction_id)
+                values ($1, null, $2, now(), $3)",
+            purchase,
+            "test:purchase-flow-1",
+            Uuid::new_v4(),
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+    }
 
     let mut txn = db.begin().await.unwrap();
     assert!(
@@ -338,7 +341,7 @@ async fn purchase_flow_rejects_second_ticket_for_one_activity(db: sqlx::PgPool) 
         )
         .await
         .is_err(),
-        "the purchase flow should reject a second ticket for the activity"
+        "the purchase flow should reject a ticket beyond the activity's per-user limit"
     );
 }
 
