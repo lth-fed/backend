@@ -56,6 +56,8 @@ pub struct AppProduct {
     pub name: IS,
     pub description: IS,
     pub image_url: Option<String>,
+    /// The product's own base price (the hidden base-price add-on).
+    pub base_price: i64,
     /// The product's own (base) price.
     pub price_min: i64,
     /// Base price plus the most expensive option of every add-on.
@@ -68,6 +70,8 @@ pub struct AppProduct {
     pub resale_start: OffsetDateTime,
     pub resale_stop: OffsetDateTime,
     pub tickets_been_released: bool,
+    /// This product can only be bought while the caller owns another ticket for its activity.
+    pub tickets_require_other: bool,
     pub store_general_sales: bool,
     pub store_online_self_serve: bool,
     pub activity_ids: Vec<Uuid>,
@@ -81,6 +85,10 @@ pub struct AppProductDetails {
 }
 
 #[derive(Debug, Object)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "ownership, refund, scan and transferability are independent states"
+)]
 pub struct AppPurchase {
     pub id: Uuid,
     pub product_id: Uuid,
@@ -88,6 +96,9 @@ pub struct AppPurchase {
     pub kind: ProductKind,
     /// Price actually paid (may differ from the product's current price).
     pub paid_price: i64,
+    /// The base-price component of this purchase at the time it was made. The hidden base-price
+    /// add-on itself is not included in `purchased_addons`.
+    pub base_price: i64,
     pub purchased_at: OffsetDateTime,
     pub activity_id: Option<Uuid>,
     pub activity_title: Option<IS>,
@@ -99,11 +110,15 @@ pub struct AppPurchase {
     pub image_url: Option<String>,
     /// False if the caller transferred it away.
     pub owned_by_me: bool,
-    /// A purchase with any use can no longer be transferred or resold.
+    /// Remaining uses. A ticket can still be transferred or resold while its latest use is
+    /// unscanned.
     pub uses_left: i32,
     pub max_uses: i32,
     /// The latest use; its id is what the QR code encodes. `None` until the first use.
     pub last_use_id: Option<Uuid>,
+    /// True when the latest use has been scanned by a verifier. Such a ticket cannot be
+    /// transferred or resold, because it may already have been used for entry.
+    pub last_use_validated: bool,
     /// Non-null when the owner put the purchase up for resale.
     pub for_resale: Option<i64>,
     pub refunded: bool,
@@ -137,8 +152,9 @@ pub struct AppPurchaseRequest {
     pub addons: Vec<AppBoughtAddon>,
     /// Required for `SumUp`; where the hosted checkout returns.
     pub redirect_url: Option<String>,
-    /// Pay on this `SumUp` reader instead of a hosted checkout (skips the reservation flow).
-    pub reader_id: Option<String>,
+    /// The activity the user is buying from. It is stored on the purchase (and grants access to
+    /// that activity). Omit when the purchase is not made from an activity view.
+    pub activity_id: Option<Uuid>,
 }
 
 #[derive(Debug, Object)]
@@ -285,6 +301,8 @@ async fn load_products(
             product.name as "name!: DIS",
             product.description as "description!: DIS",
             image.url as "image_url?",
+            (select base.price from product_base_prices base
+                where base.product_id = product.id) as "base_price!",
             (select range.price_min from product_price_ranges range
                 where range.product_id = product.id) as "price_min!",
             (select range.price_max from product_price_ranges range
@@ -296,6 +314,7 @@ async fn load_products(
             product.resale_start,
             product.resale_stop,
             product.tickets_been_released,
+            product.tickets_require_other,
             product.store_general_sales,
             product.store_online_self_serve,
             coalesce(
@@ -373,6 +392,18 @@ async fn load_products(
                     and owned.owner_id = $1
                 )
             ))
+            -- an invite to a specific kind replaces the activity's base ticket
+            and not (
+                $4::uuid is null and $5::uuid is null
+                and exists (
+                    select 1
+                    from product_buyers invite
+                    inner join activities activity on activity.id = invite.activity_id
+                    where invite.user_id = $1
+                    and invite.product_id <> product.id
+                    and activity.base_ticket = product.id
+                )
+            )
         )
         order by product.sales_start, product.name->>'en'"#,
         access.user_id(),
@@ -392,6 +423,7 @@ async fn load_products(
         name: row.name.0,
         description: row.description.0,
         image_url: row.image_url,
+        base_price: row.base_price.0,
         price_min: row.price_min.0,
         price_max: row.price_max.0,
         max_uses: row.max_uses,
@@ -401,6 +433,7 @@ async fn load_products(
         resale_start: row.resale_start,
         resale_stop: row.resale_stop,
         tickets_been_released: row.tickets_been_released,
+        tickets_require_other: row.tickets_require_other,
         store_general_sales: row.store_general_sales,
         store_online_self_serve: row.store_online_self_serve,
         activity_ids: row.activity_ids,
@@ -653,14 +686,7 @@ impl AppRouter {
                     .collect(),
             })
             .collect();
-        let transaction_id = sales::begin(
-            self,
-            sales::Viewer::Device(&device),
-            &buyer_id,
-            items,
-            Some(&body.reader_id),
-        )
-        .await?;
+        let transaction_id = sales::begin(self, &device, &buyer_id, items, &body.reader_id).await?;
         Ok(Json(AppSaleStarted { transaction_id }))
     }
 
@@ -815,6 +841,7 @@ impl AppRouter {
             inner join product_addons
                 on product_addons.id = purchased_product_addons.addon_id
             where purchases.owner_id = $1 or purchases.purchaser_id = $1
+            and not product_addons.is_base_price
             order by product_addons.idx"#,
             id
         )
@@ -856,6 +883,12 @@ impl AppRouter {
                 product.name as "product_name!: DIS",
                 product.kind as "kind!: ProductKind",
                 purchase.paid_price,
+                coalesce((
+                    select addon.selected_options_prices[1]
+                    from purchased_product_addons addon
+                    inner join product_addons details on details.id = addon.addon_id
+                    where addon.purchase_id = purchase.id and details.is_base_price
+                ), '0.00'::money) as "base_price!",
                 purchase.purchased_at,
                 purchase.activity_id,
                 activity.title as "activity_title?: DIS",
@@ -875,6 +908,17 @@ impl AppRouter {
                         order by used.timestamp desc, used.id desc
                         limit 1)
                 end as "last_use_id?",
+                case when purchase.owner_id = $1 then
+                    exists (
+                        select 1 from purchase_use_validations validation
+                        where validation.use_id = (
+                            select used.id from purchase_uses used
+                            where used.purchase_id = purchase.id
+                            order by used.timestamp desc, used.id desc
+                            limit 1
+                        )
+                    )
+                else false end as "last_use_validated!",
                 purchase.for_resale,
                 product.resale_start,
                 product.resale_stop,
@@ -900,6 +944,7 @@ impl AppRouter {
             product_name: row.product_name.0,
             kind: row.kind,
             paid_price: row.paid_price.0,
+            base_price: row.base_price.0,
             purchased_at: row.purchased_at,
             activity_id: row.activity_id,
             activity_title: row.activity_title.map(|title| title.0),
@@ -913,11 +958,13 @@ impl AppRouter {
             uses_left: row.max_uses - row.uses_count,
             max_uses: row.max_uses,
             last_use_id: row.last_use_id,
+            last_use_validated: row.last_use_validated,
             for_resale: row.for_resale.map(|price| price.0),
             refunded: row.refunded,
             transferable: transfer::is_transferable(
                 row.owned_by_me,
-                row.used,
+                row.kind,
+                transfer::UseState::new(row.used, row.last_use_validated),
                 row.refunded,
                 row.resale_start,
                 row.resale_stop,
@@ -949,11 +996,10 @@ impl AppRouter {
     /// `use_id` is the QR payload the verifier scans; `GET /purchases` exposes the
     /// latest one as `last_use_id` so the app can keep showing the same QR.
     ///
-    /// **Using a purchase makes it non-transferable and non-resellable** (both
-    /// operations reject purchases with any use, see `POST /purchases/:id/transfer`
-    /// and `POST /purchases/:id/resale`). It also removes an existing resale listing.
-    /// The app must only call this when the user explicitly wants to use the
-    /// purchase, never just to display a ticket.
+    /// **Using a non-ticket purchase makes it non-transferable and non-resellable.** For a ticket,
+    /// both operations additionally require that the latest use is unscanned. Starting a use
+    /// removes an existing resale listing. The app must only call this when the user explicitly
+    /// wants to use the purchase, never just to display a ticket.
     ///
     /// # Errors
     ///
@@ -1032,9 +1078,9 @@ impl AppRouter {
     /// Buy a purchase that is listed for resale.
     ///
     /// Charges the resale price plus the seller's refund fee and the new
-    /// transaction fee. Add-ons stay exactly as they were. A used purchase is
-    /// never offered: using one removes its listing and both listing and buying
-    /// reject purchases with any use.
+    /// transaction fee. Add-ons stay exactly as they were. A ticket is offered
+    /// while its latest use is unscanned; scanning removes the listing and both
+    /// listing and buying re-check it.
     ///
     /// # Errors
     ///
@@ -1055,7 +1101,8 @@ impl AppRouter {
     ///
     /// Only allowed when every transaction of the purchase is attached to a
     /// transaction id, otherwise a refund cannot be guaranteed to reach the
-    /// right person. A used purchase cannot be listed.
+    /// right person. A ticket may be used, as long as its latest use has not
+    /// been scanned; a scanned ticket may already have been used for entry.
     ///
     /// # Errors
     ///
@@ -1090,9 +1137,23 @@ impl AppRouter {
                 where transaction.purchase_id = purchase.id
                 and transaction.transaction_id is null
             )
-            and not exists (
-                select 1 from purchase_uses used
-                where used.purchase_id = purchase.id
+            and (
+                not exists (
+                    select 1 from purchase_uses used
+                    where used.purchase_id = purchase.id
+                )
+                or (
+                    product.kind = 'ticket'
+                    and not exists (
+                        select 1 from purchase_use_validations validation
+                        where validation.use_id = (
+                            select used.id from purchase_uses used
+                            where used.purchase_id = purchase.id
+                            order by used.timestamp desc, used.id desc
+                            limit 1
+                        )
+                    )
+                )
             )
             and $3::money <= purchase.paid_price"#,
             id,
@@ -1175,10 +1236,6 @@ impl AppRouter {
 
     /// Buy the reserved product.
     ///
-    /// With `reader_id`, the payment starts on that `SumUp` reader and the reservation flow is
-    /// bypassed completely: no reservation is consumed, and an existing reservation is left to
-    /// time out. Clients that pay on a reader must not queue/reserve first.
-    ///
     /// # Errors
     ///
     /// AUTH, DB.
@@ -1205,7 +1262,7 @@ impl AppRouter {
                     })
                     .collect(),
                 redirect_url: body.redirect_url,
-                reader_id: body.reader_id,
+                activity_id: body.activity_id,
             },
         )
         .await
@@ -1214,7 +1271,8 @@ impl AppRouter {
 
     /// Transfer an owned purchase to another user.
     ///
-    /// A used purchase cannot be transferred (see `POST /purchases/{id}/use`).
+    /// A ticket may be transferred while its latest use is unscanned; other kinds
+    /// cannot be transferred after use.
     ///
     /// # Errors
     ///
@@ -1256,8 +1314,9 @@ impl AppRouter {
     ///
     /// `use_id` is a `purchase_uses.id` from `POST /purchases/{id}/use`. Scanning
     /// records a `purchase_use_validations` row; it does not consume a use. Repeat
-    /// scans are allowed and returned as `previous_verifications`. A used purchase
-    /// can no longer be transferred or resold.
+    /// scans are allowed and returned as `previous_verifications`. Scanning removes
+    /// a resale listing and makes the purchase non-transferable; a ticket that is
+    /// being sold cannot be scanned.
     ///
     /// # Errors
     ///

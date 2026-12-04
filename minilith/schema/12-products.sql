@@ -357,6 +357,8 @@ create table product_reservations (
     id uuid primary key default uuidv4(),
     user_id text not null unique references users(id),
     product_id uuid not null references products(id),
+    -- the activity the buyer is purchasing from (set at the buy step, not at queue time)
+    activity_id uuid references activities(id),
     product_price money not null,
     -- could be null before transaction is initiated
     transaction_id uuid unique,

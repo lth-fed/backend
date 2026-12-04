@@ -5,10 +5,10 @@ create table users (
     name bytea not null,
     -- same as for name
     language bytea not null,
-    -- The user's dietary preferences, encrypted like `name`: a JSON array of free-text lines that
-    -- the apps fill into a product's dietary-preferences add-on. Health or religious data under
-    -- GDPR art. 9, kept only with the user's explicit consent. null = never answered (the apps
-    -- ask), `[]` = answered with none. Deleting them sets null.
+    -- The user's dietary preferences, encrypted like `name`: free text with one preference per
+    -- line (`\n`) that the apps fill into a product's dietary-preferences add-on. Health or
+    -- religious data under GDPR art. 9, kept only with the user's explicit consent. null = never
+    -- answered (the apps ask), '' = answered with none. Deleting them sets null.
     dietary_preferences bytea,
     -- GDPR remove all accounts older than 2 years after this: this is a GDPR requirement
     latest_refresh timestamptz not null default now(),

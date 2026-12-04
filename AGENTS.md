@@ -200,6 +200,9 @@ with `poem::test::TestClient` (see `minilith/tests/healthcheck.rs` and
 
 ## Build, test, and validation commands
 
+Cargo dev builds disable debug info for the workspace (`[profile.dev] debug = 0`)
+while retaining incremental compilation; dependencies also disable debug info.
+
 ```sh
 cargo fmt --check
 cargo build --workspace

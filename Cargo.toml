@@ -113,5 +113,9 @@ unused_result_ok = "deny"
 unused_trait_names = "warn"
 unwrap_used = "deny"
 
+[profile.dev]
+debug = 0
+incremental = true
+
 [profile.dev.package."*"]
 debug = false

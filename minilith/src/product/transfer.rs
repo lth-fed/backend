@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::{
     access::ensure_user_may_receive_transferred_ticket,
+    app::ProductKind,
     ensure_affected_rows,
     flow::{reserve_user_purchase_flow, unlist_user_purchase_flow},
     notifications::{TicketNotification, notify_ticket_users},
@@ -18,17 +19,49 @@ pub struct TransferRequest {
     pub to_user: String,
 }
 
+/// How far a purchase has been used. A scanned ticket may already have been used for entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UseState {
+    Unused,
+    /// A use exists but no verifier has scanned its latest use.
+    Activated,
+    /// The latest use has been scanned.
+    Scanned,
+}
+
+impl UseState {
+    pub(super) fn new(used: bool, last_use_validated: bool) -> Self {
+        match (used, last_use_validated) {
+            (false, _) => Self::Unused,
+            (true, true) => Self::Scanned,
+            (true, false) => Self::Activated,
+        }
+    }
+}
+
 /// Whether a purchase may currently be transferred by its owner. Recipient group membership is
 /// per-recipient and checked separately.
+///
+/// A ticket that has been activated (a use exists) may still be transferred as long as its latest
+/// use has not been scanned. Other kinds cannot be transferred once used.
 pub(super) fn is_transferable(
     owned_by_me: bool,
-    used: bool,
+    kind: ProductKind,
+    use_state: UseState,
     refunded: bool,
     resale_start: OffsetDateTime,
     resale_stop: OffsetDateTime,
     now: OffsetDateTime,
 ) -> bool {
-    owned_by_me && !used && !refunded && resale_start <= now && now < resale_stop
+    owned_by_me
+        && !refunded
+        && resale_start <= now
+        && now < resale_stop
+        && match use_state {
+            UseState::Unused => true,
+            UseState::Activated => kind == ProductKind::Ticket,
+            UseState::Scanned => false,
+        }
 }
 
 #[allow(
@@ -76,20 +109,6 @@ pub(super) async fn transfer(
     if auth.get_id() == to_user {
         return Ok(());
     }
-    if sqlx::query_scalar!(
-        "select exists (select 1 from purchase_uses where purchase_id = $1) as \"exists!\"",
-        body.purchased_ticket_id
-    )
-    .fetch_one(&mut txn.executor())
-    .await?
-    {
-        return Err(MinilithEndpointError::bad_user_input(
-            "ticket has been used",
-            "",
-            "ticket has been used",
-            "ticket_id",
-        ));
-    }
 
     reserve_user_purchase_flow(
         &mut txn,
@@ -102,10 +121,19 @@ pub(super) async fn transfer(
     // The ownership check is repeated while locking the ticket. It may have
     // changed while the flow locks above were being acquired.
     let row = sqlx::query!(
-        r#"select resale_start, resale_stop,
+        r#"select resale_start, resale_stop, kind.kind as "kind!: ProductKind",
             (purchases.refunded_id is not null) as "refunded!",
             exists (select 1 from purchase_uses
-                where purchase_id = purchases.id) as "used!"
+                where purchase_id = purchases.id) as "used!",
+            exists (
+                select 1 from purchase_use_validations validation
+                where validation.use_id = (
+                    select used.id from purchase_uses used
+                    where used.purchase_id = purchases.id
+                    order by used.timestamp desc, used.id desc
+                    limit 1
+                )
+            ) as "last_use_validated!"
             from purchases
             inner join products kind on kind.id = purchases.product_id
             where purchases.id = $1 and owner_id = $2
@@ -119,7 +147,8 @@ pub(super) async fn transfer(
 
     if !is_transferable(
         true,
-        row.used,
+        row.kind,
+        UseState::new(row.used, row.last_use_validated),
         row.refunded,
         row.resale_start,
         row.resale_stop,

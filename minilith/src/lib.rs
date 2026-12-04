@@ -134,9 +134,14 @@ pub async fn get_endpoint(
             api::Router {
                 context: Arc::clone(&context),
             },
-            group::Router {
-                context: Arc::clone(&context),
-            },
+            (
+                group::Router {
+                    context: Arc::clone(&context),
+                },
+                group::links::Router {
+                    context: Arc::clone(&context),
+                },
+            ),
             product::Router {
                 context: Arc::clone(&context),
             },

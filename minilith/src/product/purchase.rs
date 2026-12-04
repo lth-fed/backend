@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::{
     allocation::give_reservations_in_new_transaction,
+    app::ProductKind,
     flow::{
         PurchaseFlow, attach_operation_lock_to_flow, detach_operation_lock_to_flow,
         invalidate_wait_for_user_purchase_flow_on_transaction_id, lock_user_purchase_flow,
@@ -18,7 +19,7 @@ use super::{
     },
     models::{BoughtAddon, BuyTicketRequest, BuyTicketResponse, PurchaseProvider},
     notifications::{TicketNotification, notify_ticket_users},
-    sales::{self, Item, Viewer},
+    sales,
 };
 use crate::{
     ContextWrapper, DbInternationalizedString as DIS, MinilithEndpointError, MinilithResult,
@@ -34,31 +35,6 @@ pub(super) async fn begin(
     user: User,
     mut body: BuyTicketRequest,
 ) -> MinilithResult<BuyTicketResponse> {
-    if let Some(reader_id) = body.reader_id.clone() {
-        if body.provider != PurchaseProvider::Sumup {
-            return Err(MinilithEndpointError::bad_frontend_code(
-                "a reader payment must use the sumup provider",
-                "",
-            ));
-        }
-        // Reader sales bypass the reservation flow: the customer is at the counter and the
-        // payment is started immediately.
-        sales::begin(
-            ctx,
-            Viewer::User(user.get_id()),
-            user.get_id(),
-            vec![Item {
-                product_id: body.ticket_kind,
-                addons: body.addons,
-            }],
-            Some(&reader_id),
-        )
-        .await?;
-        return Ok(BuyTicketResponse {
-            payment_request_token: None,
-            redirect_url: None,
-        });
-    }
     if body.provider == PurchaseProvider::Sumup && body.redirect_url.is_none() {
         return Err(MinilithEndpointError::bad_frontend_code(
             "redirect_url has to be non-null when provider is sumup!",
@@ -84,6 +60,14 @@ pub(super) async fn begin(
             "",
         ));
     }
+    // Re-check now that the reservation is locked: a product's `tickets_require_other` may have
+    // changed since the user queued.
+    super::access::ensure_user_may_purchase_ticket(
+        &mut txn.executor(),
+        user.get_id(),
+        body.ticket_kind,
+    )
+    .await?;
     let reservation = sqlx::query!(
         "select product_reservations.id, product_reservations.product_id, timeout, transaction_id,
                 kind.name as \"ticket_kind_name!: DIS\",
@@ -160,6 +144,35 @@ pub(super) async fn begin(
         .execute(&mut txn.executor())
         .await?;
     }
+
+    // ========
+    // remember which activity the user is buying from (if any)
+    // ========
+    if let Some(activity_id) = body.activity_id {
+        let assigned = sqlx::query_scalar!(
+            "select exists (
+                select 1 from product_activity_assignments
+                where product_id = $1 and activity_id = $2
+            ) as \"exists!\"",
+            body.ticket_kind,
+            activity_id,
+        )
+        .fetch_one(&mut txn.executor())
+        .await?;
+        if !assigned {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "the product is not sold for this activity",
+                "activity_id",
+            ));
+        }
+    }
+    sqlx::query!(
+        "update product_reservations set activity_id = $1 where id = $2",
+        body.activity_id,
+        reservation.id,
+    )
+    .execute(&mut txn.executor())
+    .await?;
 
     // ========
     // remove old addons
@@ -530,22 +543,34 @@ pub(super) async fn begin_resale(
     provider: PurchaseProvider,
     redirect_url: Option<String>,
 ) -> MinilithResult<BuyTicketResponse> {
+    let mut txn = ctx.db.begin().await?;
     let purchase = sqlx::query!(
         r#"select purchase.product_id, purchase.owner_id,
             purchase.for_resale as "for_resale?: PgMoney",
+            product.kind as "kind!: ProductKind",
             product.name as "product_name!: DIS",
             (now() between product.resale_start and product.resale_stop)
                 as "within_resale_window!",
             purchase.resale_transaction_id,
             (purchase.refunded_id is not null) as "refunded!",
             exists (select 1 from purchase_uses used
-                where used.purchase_id = purchase.id) as "used!"
+                where used.purchase_id = purchase.id) as "used!",
+            exists (
+                select 1 from purchase_use_validations validation
+                where validation.use_id = (
+                    select used.id from purchase_uses used
+                    where used.purchase_id = purchase.id
+                    order by used.timestamp desc, used.id desc
+                    limit 1
+                )
+            ) as "last_use_validated!"
         from purchases purchase
         inner join products product on product.id = purchase.product_id
-        where purchase.id = $1"#,
+        where purchase.id = $1
+        for update of purchase"#,
         purchase_id
     )
-    .fetch_optional(&ctx.db)
+    .fetch_optional(&mut txn.executor())
     .await?
     .wrap_err_not_found()?;
     let Some(price) = purchase.for_resale else {
@@ -560,7 +585,9 @@ pub(super) async fn begin_resale(
             "",
         ));
     }
-    if purchase.used {
+    // A used ticket can only be resold while its latest use is unscanned; a scanned ticket may
+    // already have been used for entry.
+    if purchase.used && (purchase.kind != ProductKind::Ticket || purchase.last_use_validated) {
         return Err(MinilithEndpointError::bad_frontend_code(
             "this purchase has been used",
             "",
@@ -584,8 +611,12 @@ pub(super) async fn begin_resale(
             "",
         ));
     }
-    super::access::ensure_user_may_purchase_ticket(&ctx.db, user.get_id(), purchase.product_id)
-        .await?;
+    super::access::ensure_user_may_purchase_ticket(
+        &mut txn.executor(),
+        user.get_id(),
+        purchase.product_id,
+    )
+    .await?;
 
     // A resale charges the buyer the listed price only. The refund and payment fees it causes are
     // a cost of the group, so neither person pays them.
@@ -603,7 +634,7 @@ pub(super) async fn begin_resale(
     }
 
     let lang = sqlx::query_scalar!("select language from users where id = $1", user.get_id())
-        .fetch_one(&ctx.db)
+        .fetch_one(&mut txn.executor())
         .await?;
     let lang = ctx
         .decrypt_string(lang)
@@ -630,7 +661,7 @@ pub(super) async fn begin_resale(
         user.get_id(),
         &purchase.owner_id,
     )
-    .execute(&ctx.db)
+    .execute(&mut txn.executor())
     .await?;
     if reserved.rows_affected() != 1 {
         return Err(MinilithEndpointError::bad_frontend_code(
@@ -638,6 +669,8 @@ pub(super) async fn begin_resale(
             "",
         ));
     }
+    // Release the row lock before talking to the payment provider.
+    txn.commit().await?;
     let timeout = (OffsetDateTime::now_utc() + time::Duration::minutes(20))
         .format(&time::format_description::well_known::Iso8601::DEFAULT)
         .wrap_err_internal("failed to format the resale timeout")?;
@@ -946,11 +979,8 @@ async fn pay_for_reservation(
 
     let row = sqlx::query!(
         "select reservation.id, user_id, product_id, reservation.product_price as \"price!\",
-            (select assignment.activity_id from product_activity_assignments assignment
-                where assignment.product_id = kind.id
-                order by assignment.activity_id limit 1) as \"activity_id?\"
+            reservation.activity_id
         from product_reservations reservation
-        inner join products kind on kind.id = reservation.product_id
         where transaction_id = $1
         for update of reservation",
         transaction_id

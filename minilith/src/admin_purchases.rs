@@ -58,6 +58,8 @@ pub struct PurchaseRow {
     pub for_resale: Option<i64>,
     /// Refunded purchases are not income and cannot be used.
     pub refunded: bool,
+    /// The owner told the organizers they will not attend.
+    pub no_show_hint: bool,
     /// How many times it has been used.
     pub uses: i64,
     pub max_uses: i32,
@@ -119,6 +121,7 @@ pub async fn load_purchases(
             purchases.paid_price as "paid_price!",
             purchases.for_resale as "for_resale?",
             (purchases.refunded_id is not null) as "refunded!",
+            purchases.no_show_hint as "no_show_hint!",
             (select count(*) from purchase_uses uses
                 where uses.purchase_id = purchases.id) as "uses!",
             exists (select 1 from purchase_transactions payment
@@ -163,6 +166,7 @@ pub async fn load_purchases(
             paid_price: row.paid_price.0,
             for_resale: row.for_resale.map(|price| price.0),
             refunded: row.refunded,
+            no_show_hint: row.no_show_hint,
             uses: row.uses,
             max_uses: row.max_uses,
             has_receipt: row.has_receipt,
@@ -554,9 +558,9 @@ impl Router {
                 and ($4::timestamptz is null or purchases.purchased_at < $4)
             where ($1::uuid is null or products.group_id = $1)
             and ($2::uuid is null or exists (
-                select 1 from product_activity_assignments assignment
-                where assignment.product_id = products.id
-                and assignment.activity_id = $2
+                select 1 from purchases at_activity
+                where at_activity.product_id = products.id
+                and at_activity.activity_id = $2
             ))
             and products.kind <> 'activity_visibility'
             group by products.id

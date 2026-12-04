@@ -258,6 +258,16 @@ impl Router {
                     and host.activity_id = $1
                 )
             )
+            -- an invite to a specific kind replaces the activity's base ticket
+            and not exists (
+                select 1
+                from product_buyers invite
+                inner join activities invited_activity on invited_activity.id = invite.activity_id
+                where invite.user_id = $2
+                and invite.activity_id = $1
+                and invite.product_id <> kind.id
+                and invited_activity.base_ticket = kind.id
+            )
             "#,
             id.0,
             user.get_id()
@@ -340,6 +350,15 @@ pub(crate) async fn activity_details(
                         select 1 from product_buyers b
                         where b.product_id = tk.id and b.activity_id = $1 and b.user_id = $2
                     ))
+                    and not exists (
+                        select 1
+                        from product_buyers invite
+                        inner join activities invited_activity on invited_activity.id = invite.activity_id
+                        where invite.user_id = $2
+                        and invite.activity_id = $1
+                        and invite.product_id <> tk.id
+                        and invited_activity.base_ticket = tk.id
+                    )
                     order by tk.sales_start
                     limit 1
                 ) as "earliest_ticket_release?",

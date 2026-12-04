@@ -39,15 +39,77 @@ struct Me {
     groups: Vec<MyGroup>,
     /// Groups this user directly administers.
     admin_group_ids: Vec<Uuid>,
-    /// The user's saved dietary preferences, one free-text line each, which the apps fill into a
-    /// product's dietary-preferences add-on (`Addon::is_dietary_preferences`). `None` until the
-    /// user answers (the apps then ask), empty when they have none.
-    dietary_preferences: Option<Vec<String>>,
+    /// The user's saved dietary preferences as free text with one preference per line, which the
+    /// apps fill into a product's dietary-preferences add-on (`Addon::is_dietary_preferences`).
+    /// `None` until the user answers (the apps then ask), empty when they have none.
+    dietary_preferences: Option<String>,
 }
 
 /// At most this many lines, each at most [`MAX_DIETARY_LINE_CHARS`] characters.
 const MAX_DIETARY_LINES: usize = 20;
 const MAX_DIETARY_LINE_CHARS: usize = 200;
+
+/// Body of `PATCH /v0/user`. Omitted and `null` fields keep their current value.
+#[derive(Debug, Object)]
+struct PutMe {
+    /// Preferred language; must be non-empty & consist of "0-9a-z-".
+    language: Option<String>,
+    /// Free-text preferences with one preference per line. Empty clears the lines but keeps the
+    /// answer (the apps then know the user has none); use `DELETE /v0/user/dietary-preferences`
+    /// to withdraw consent entirely.
+    dietary_preferences: Option<String>,
+}
+
+impl Router {
+    fn validate_language(language: &str) -> MinilithResult<()> {
+        if language.is_empty()
+            || language.len() > 35
+            || !language
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "invalid language: too long or empty or invalid characters",
+                "language",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Normalises one preference per line: trim, drop blank lines and reject pathological input.
+    fn normalize_dietary_preferences(preferences: &str) -> MinilithResult<String> {
+        let lines: Vec<&str> = preferences
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        if lines.len() > MAX_DIETARY_LINES
+            || lines
+                .iter()
+                .any(|line| line.chars().count() > MAX_DIETARY_LINE_CHARS)
+        {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "invalid dietary preferences: too many lines or a line too long",
+                "dietary_preferences",
+            ));
+        }
+        Ok(lines.join("\n"))
+    }
+
+    /// Reads the encrypted preferences. Values saved by the first version of this field were a
+    /// JSON array; accept those too so an app upgrade does not lose them.
+    fn decrypt_dietary_preferences(&self, encrypted: Vec<u8>) -> MinilithResult<String> {
+        let value = self
+            .decrypt_string(encrypted)
+            .wrap_err_encryption("USER_ME_DIETARY_PREFERENCES")?;
+        if value.trim_start().starts_with('[')
+            && let Ok(lines) = serde_json::from_str::<Vec<String>>(&value)
+        {
+            return Ok(lines.join("\n"));
+        }
+        Ok(value)
+    }
+}
 
 #[derive(Debug, Object)]
 struct Notification {
@@ -155,14 +217,7 @@ impl Router {
 
         let dietary_preferences = user
             .dietary_preferences
-            .map(|encrypted| {
-                let json = self
-                    .decrypt_string(encrypted)
-                    .wrap_err_encryption("USER_ME_DIETARY_PREFERENCES")?;
-                serde_json::from_str::<Vec<String>>(&json)
-                    .ok()
-                    .wrap_err_encryption("USER_ME_DIETARY_PREFERENCES json")
-            })
+            .map(|encrypted| self.decrypt_dietary_preferences(encrypted))
             .transpose()?;
 
         Ok(Json(Me {
@@ -180,42 +235,66 @@ impl Router {
         }))
     }
 
-    /// Saves the user's dietary preferences: free-text lines, an empty list meaning "none". They
-    /// are health or religious data (GDPR art. 9), so apps save them only with the user's explicit
-    /// consent. Lines are trimmed; blank ones are dropped.
+    /// Updates the signed-in user's profile. Omitted or `null` fields keep their current value.
+    ///
+    /// `dietary_preferences` is free text with one preference per line (`\n` separated), matching
+    /// the text recorded for a dietary-preferences add-on. It is health or religious data under
+    /// GDPR art. 9, so apps save it only with the user's explicit consent.
     ///
     /// # Errors
     ///
-    /// AUTH, DB. BAD (`dietary_preferences`) for more than 20 lines, a line over 200 characters,
-    /// or a line break inside a line.
+    /// AUTH, DB. BAD (`language`, `dietary_preferences`) for invalid input.
+    #[oai(path = "/", method = "patch")]
+    async fn update_me(&self, user: User, Json(body): Json<PutMe>) -> MinilithResult<()> {
+        if let Some(language) = &body.language {
+            Self::validate_language(language)?;
+        }
+        let dietary_preferences = body
+            .dietary_preferences
+            .as_deref()
+            .map(Self::normalize_dietary_preferences)
+            .transpose()?;
+
+        let mut txn = self.db.begin().await?;
+        if let Some(language) = body.language {
+            sqlx::query!(
+                "update users set language = $1 where id = $2",
+                self.encrypt(&language),
+                user.get_id(),
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
+        if let Some(preferences) = dietary_preferences {
+            sqlx::query!(
+                "update users set dietary_preferences = $1 where id = $2",
+                self.encrypt(&preferences),
+                user.get_id(),
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
+        txn.commit().await?;
+        Ok(())
+    }
+
+    /// Deprecated: use `PATCH /v0/user` instead. Saves the user's dietary preferences as free text
+    /// with one preference per line. They are health or religious data (GDPR art. 9), so apps save
+    /// them only with the user's explicit consent. Lines are trimmed; blank ones are dropped.
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB. BAD (`dietary_preferences`) for more than 20 lines or a line over 200 characters.
     #[oai(path = "/dietary-preferences", method = "put")]
     async fn update_dietary_preferences(
         &self,
         user: User,
-        Json(lines): Json<Vec<String>>,
+        Json(preferences): Json<String>,
     ) -> MinilithResult<()> {
-        let lines: Vec<String> = lines
-            .iter()
-            .map(|line| line.trim())
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if lines.len() > MAX_DIETARY_LINES
-            || lines.iter().any(|line| {
-                line.chars().count() > MAX_DIETARY_LINE_CHARS || line.contains(['\n', '\r'])
-            })
-        {
-            return Err(MinilithEndpointError::bad_frontend_code(
-                "invalid dietary preferences: too many lines, a line too long or a line break",
-                "dietary_preferences",
-            ));
-        }
-        let json = serde_json::to_string(&lines)
-            .ok()
-            .wrap_err_internal("could not serialise dietary preferences")?;
+        let preferences = Self::normalize_dietary_preferences(&preferences)?;
         sqlx::query!(
             "update users set dietary_preferences = $1 where id = $2",
-            self.encrypt(&json),
+            self.encrypt(&preferences),
             user.get_id(),
         )
         .execute(&self.db)
@@ -241,29 +320,22 @@ impl Router {
         Ok(())
     }
 
-    /// Stores the user's preferred language. It must be non-empty & consist of "0-9a-z-".
+    /// Deprecated: use `PATCH /v0/user` instead. Stores the user's preferred language. It must be
+    /// non-empty & consist of "0-9a-z-".
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB. BAD (`language`) for invalid input.
     #[oai(path = "/language", method = "put")]
     async fn update_language(
         &self,
         user: User,
         Json(language): Json<String>,
     ) -> MinilithResult<()> {
-        if language.is_empty()
-            || language.len() > 35
-            || !language
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        {
-            return Err(MinilithEndpointError::bad_frontend_code(
-                "invalid language: too long or empty or invalid characters",
-                "language",
-            ));
-        }
-
-        let encrypted_language = self.encrypt(&language);
+        Self::validate_language(&language)?;
         sqlx::query!(
             "update users set language = $1 where id = $2",
-            encrypted_language,
+            self.encrypt(&language),
             user.get_id(),
         )
         .execute(&self.db)

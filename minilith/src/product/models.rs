@@ -29,10 +29,11 @@ pub struct BuyTicketRequest {
     /// Doesn't matter for free tickets.
     pub(super) provider: PurchaseProvider,
     pub(super) addons: Vec<BoughtAddon>,
-    /// Required for `SumUp` unless a reader is used.
+    /// Required for `SumUp`.
     pub(super) redirect_url: Option<String>,
-    /// Pay on this `SumUp` reader instead of a hosted checkout. Skips the reservation flow.
-    pub(super) reader_id: Option<String>,
+    /// The activity the user is buying from; stored on the purchase. Omit when not buying from an
+    /// activity view.
+    pub(super) activity_id: Option<Uuid>,
 }
 #[derive(Debug, Clone, Object)]
 pub struct BuyTicketResponse {

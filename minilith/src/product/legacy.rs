@@ -107,10 +107,6 @@ impl Router {
     /// Try to lock in this reservation by purchasing the ticket.
     /// If a transaction is already underway, it's cancelled.
     ///
-    /// With `reader_id`, the payment starts on that `SumUp` reader and the reservation flow is
-    /// bypassed completely: no reservation is consumed and an existing one is left to time out.
-    /// Do not queue/reserve before paying on a reader.
-    ///
     /// To see when you've gotten the ticket, poll `GET /queue`. When it's gone (404), you should
     /// have a ticket (or the timeout expired). To check which, list the owned tickets (`GET /`), if
     /// one from this activity is there it's purchased.

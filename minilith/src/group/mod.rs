@@ -6,6 +6,7 @@ use sqlx::PgExecutor;
 use uuid::Uuid;
 
 pub mod admin;
+pub mod links;
 pub mod member;
 mod path;
 

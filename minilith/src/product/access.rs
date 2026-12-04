@@ -20,7 +20,7 @@ pub(super) async fn ensure_user_may_purchase_ticket(
     user_id: &str,
     ticket_kind: Uuid,
 ) -> MinilithResult<()> {
-    let may_purchase = sqlx::query_scalar!(
+    let row = sqlx::query!(
         r#"select (
             exists (
                 select 1
@@ -45,19 +45,53 @@ pub(super) async fn ensure_user_may_purchase_ticket(
             from product_activity_assignments assignment
             inner join activities ended on ended.id = assignment.activity_id
             where assignment.product_id = $1 and ended.time_end <= now()
-        ) as "may_purchase!""#,
+        ) as "may_purchase!",
+        (
+            exists (
+                select 1 from products target
+                where target.id = $1 and target.tickets_require_other
+            )
+            and exists (
+                select 1 from product_activity_assignments
+                where product_id = $1
+            )
+            and not exists (
+                select 1
+                from purchases owned
+                inner join products owned_product on owned_product.id = owned.product_id
+                inner join product_activity_assignments owned_assignment
+                    on owned_assignment.product_id = owned.product_id
+                where owned.owner_id = $2
+                and owned_product.kind = 'ticket'
+                and owned.refunded_id is null
+                and owned_assignment.activity_id in (
+                    select activity_id from product_activity_assignments
+                    where product_id = $1
+                )
+            )
+        ) as "requires_other!"
+        "#,
         ticket_kind,
         user_id,
     )
     .fetch_one(db)
     .await?;
 
-    if !may_purchase {
+    if !row.may_purchase {
         return Err(MinilithEndpointError::bad_user_input(
             "purchase",
             "",
             "not allowed to purchase this ticket kind OR \
             you have already purchased one ticket for this activity",
+            "ticket_kind",
+        ));
+    }
+
+    if row.requires_other {
+        return Err(MinilithEndpointError::bad_user_input(
+            "purchase",
+            "",
+            "this product requires you to own another ticket to the activity",
             "ticket_kind",
         ));
     }

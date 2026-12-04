@@ -8,7 +8,7 @@ use std::ops::Deref;
 
 use crate::admin_addons::save_addon;
 
-use fed_auth_verifier::User;
+use fed_auth_verifier::{EXTERNAL_USER_ID_PREFIX, User};
 use minilith_errors::{MinilithEndpointError, MinilithErrorResultExt as _, escape_email_html};
 use poem_openapi::payload::{Binary, Json, PlainText, Response};
 use poem_openapi::{
@@ -4481,7 +4481,7 @@ impl Router {
     ) -> MinilithResult<Json<CreatedUser>> {
         ensure_groups_are_administered(&self.db, user.get_id(), &body.group_ids).await?;
 
-        let user_id = format!("x-external-temporary:{}", Uuid::new_v4());
+        let user_id = format!("{EXTERNAL_USER_ID_PREFIX}{}", Uuid::new_v4());
         let mut txn = self.db.begin().await?;
         insert_user_with_memberships(
             &mut txn,

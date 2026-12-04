@@ -107,6 +107,15 @@ select a.id,
             select 1 from product_buyers b
             where b.product_id = tk.id and b.activity_id = a.id and b.user_id = $1
         ))
+        and not exists (
+            select 1
+            from product_buyers invite
+            inner join activities invited_activity on invited_activity.id = invite.activity_id
+            where invite.user_id = $1
+            and invite.activity_id = a.id
+            and invite.product_id <> tk.id
+            and invited_activity.base_ticket = tk.id
+        )
         and tk.sales_stop > now()
         and coalesce(tk.sales_stock, 0) > 0
         order by tk.sales_start

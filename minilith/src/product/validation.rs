@@ -205,6 +205,7 @@ pub(super) async fn validate(
             inner join product_addons on
                 product_addons.id = purchased_product_addons.addon_id
             where purchased_product_addons.purchase_id = $1
+            and not product_addons.is_base_price
             order by product_addons.idx
             "#,
         row.purchase_id
@@ -230,13 +231,33 @@ pub(super) async fn validate(
         })
     })
     .collect::<MinilithResult<Vec<_>>>()?;
+    let mut txn = ctx.db.begin().await?;
+    // Serialize with resale listing/purchase and transfer so a ticket cannot be sold after it has
+    // been scanned for entry.
+    let resale_transaction_id = sqlx::query_scalar!(
+        "select resale_transaction_id from purchases where id = $1 for update",
+        row.purchase_id
+    )
+    .fetch_one(&mut txn.executor())
+    .await?;
+    if resale_transaction_id.is_some() {
+        return Ok(ValidateResponse::not_valid());
+    }
+    // A scan makes the ticket used for real, so it can no longer be offered for resale.
+    sqlx::query!(
+        "update purchases set for_resale = null where id = $1",
+        row.purchase_id
+    )
+    .execute(&mut txn.executor())
+    .await?;
     sqlx::query!(
         "insert into purchase_use_validations (id, use_id) values ($1, $2)",
         Uuid::new_v4(),
         use_id
     )
-    .execute(&ctx.db)
+    .execute(&mut txn.executor())
     .await?;
+    txn.commit().await?;
     Ok(ValidateResponse {
         verified: true,
         ticket_kind_name: row.ticket_kind_name.0,

@@ -1,12 +1,11 @@
-//! Counter sales paid on a `SumUp` reader, with or without a registered sales device.
+//! Counter sales paid on a `SumUp` reader by a registered sales device.
 //!
 //! These sales do not use the reservation/queue flow: the customer is standing at the counter, so
 //! there is nothing to hold back from other buyers for minutes at a time. Instead the chosen lines
 //! are stored as a pending [`physical_sales`] entry (which reserves `sales_stock`) and are turned
 //! into real purchases by the provider callback.
 //!
-//! The same `begin` is used by the regular app purchase endpoint when `reader_id` is set and by
-//! `POST /v1/sales-device/purchases` for multi-item counter sales.
+//! `POST /v1/sales-device/purchases` is the only entry point; it supports multi-item sales.
 
 use bin_common::Transaction;
 use minilith_errors::{MinilithErrorOptionExt as _, MinilithErrorResultExt as _};
@@ -16,7 +15,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::models::{BoughtAddon, PurchaseProvider};
-use super::{access, ensure_affected_rows, purchase};
+use super::{ensure_affected_rows, purchase};
 use crate::{
     ContextWrapper, DbInternationalizedString as DIS, MinilithEndpointError, MinilithResult,
     transactions,
@@ -31,13 +30,6 @@ pub(super) struct DeviceScope {
     pub id: Uuid,
     pub group_id: Option<Uuid>,
     pub activity_id: Option<Uuid>,
-}
-
-/// Who is buying, and what they are allowed to sell/buy.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Viewer<'a> {
-    User(&'a str),
-    Device(&'a DeviceScope),
 }
 
 /// One line of a counter sale.
@@ -143,10 +135,10 @@ pub(super) async fn ensure_reader_allowed(
 )]
 pub(super) async fn begin(
     ctx: &ContextWrapper,
-    viewer: Viewer<'_>,
+    device: &DeviceScope,
     buyer_id: &str,
     mut items: Vec<Item>,
-    reader_id: Option<&str>,
+    reader_id: &str,
 ) -> MinilithResult<Uuid> {
     if items.is_empty() {
         return Err(MinilithEndpointError::bad_frontend_code(
@@ -178,7 +170,7 @@ pub(super) async fn begin(
         "insert into physical_sales (transaction_id, sales_device_id, buyer_id, total)
         values ($1, $2, $3, '0.00'::money)",
         transaction_id,
-        viewer.device().map(|device| device.id),
+        Some(device.id),
         buyer_id,
     )
     .execute(&mut txn.executor())
@@ -190,18 +182,14 @@ pub(super) async fn begin(
             r#"select
                 product.name as "name!: DIS",
                 base.price as "price!",
-                (now() between product.sales_start and product.sales_stop) as "on_sale!",
-                (select assignment.activity_id from product_activity_assignments assignment
-                    where assignment.product_id = product.id
-                    order by assignment.activity_id limit 1) as "activity_id?"
+                (now() between product.sales_start and product.sales_stop) as "on_sale!"
             from products product
             inner join product_base_prices base on base.product_id = product.id
             where product.id = $1
             and product.kind <> 'activity_visibility'
             and (
                 -- a sales device may only sell what it is registered for
-                ($2::uuid is null and $3::uuid is null)
-                or product.store_general_sales and (
+                product.store_general_sales and (
                     ($2::uuid is not null and (
                         product.group_id = $2
                         or exists (
@@ -221,8 +209,8 @@ pub(super) async fn begin(
                 )
             )"#,
             item.product_id,
-            viewer.device_group(),
-            viewer.device_activity(),
+            device.group_id,
+            device.activity_id,
         )
         .fetch_optional(&mut txn.executor())
         .await?
@@ -232,10 +220,6 @@ pub(super) async fn begin(
                 "the product is not for sale right now",
                 item.product_id,
             ));
-        }
-        if let Viewer::User(user_id) = viewer {
-            access::ensure_user_may_purchase_ticket(&mut txn.executor(), user_id, item.product_id)
-                .await?;
         }
         purchase::validate_addons(&mut txn, &mut item.addons, item.product_id).await?;
 
@@ -257,7 +241,7 @@ pub(super) async fn begin(
             ));
         }
 
-        let activity_id = viewer.device_activity().or(product.activity_id);
+        let activity_id = device.activity_id;
         let item_id = sqlx::query_scalar!(
             "insert into physical_sale_items
                 (transaction_id, product_id, product_price, activity_id)
@@ -351,20 +335,10 @@ pub(super) async fn begin(
     let provider = if total == 0 {
         PurchaseProvider::Free
     } else {
-        let Some(reader_id) = reader_id else {
-            return Err(MinilithEndpointError::bad_frontend_code(
-                "a paid sale needs a reader",
-                "",
-            ));
-        };
-        if let Viewer::Device(device) = viewer {
-            ensure_reader_allowed(&mut txn, device, reader_id).await?;
-        }
+        ensure_reader_allowed(&mut txn, device, reader_id).await?;
         PurchaseProvider::Sumup
     };
-    let reader_id = (provider == PurchaseProvider::Sumup)
-        .then(|| reader_id.map(ToOwned::to_owned))
-        .flatten();
+    let reader_id = (provider == PurchaseProvider::Sumup).then(|| reader_id.to_owned());
 
     let timeout = (OffsetDateTime::now_utc() + time::Duration::minutes(20))
         .format(&time::format_description::well_known::Iso8601::DEFAULT)
@@ -391,21 +365,6 @@ pub(super) async fn begin(
         return Err(error);
     }
     Ok(transaction_id)
-}
-
-impl<'a> Viewer<'a> {
-    fn device(self) -> Option<&'a DeviceScope> {
-        match self {
-            Viewer::User(_) => None,
-            Viewer::Device(device) => Some(device),
-        }
-    }
-    fn device_group(self) -> Option<Uuid> {
-        self.device().and_then(|device| device.group_id)
-    }
-    fn device_activity(self) -> Option<Uuid> {
-        self.device().and_then(|device| device.activity_id)
-    }
 }
 
 /// Makes sure the anonymous counter buyer exists so purchases can reference it.

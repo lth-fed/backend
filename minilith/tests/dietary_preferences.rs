@@ -49,15 +49,15 @@ async fn dietary_preferences_are_saved_encrypted_and_deleted(db: PgPool) -> colo
     assert_eq!(me().await["dietary_preferences"], Value::Null);
 
     let response = app
-        .put("/v0/user/dietary-preferences")
+        .patch("/v0/user")
         .header("authorization", format!("Bearer {USER}"))
-        .body_json(&json!(["  Vegetarian ", "", "Nut allergy"]))
+        .body_json(&json!({ "dietary_preferences": "  Vegetarian \n\n Nut allergy " }))
         .send()
         .await;
     response.assert_status_is_ok();
     assert_eq!(
         me().await["dietary_preferences"],
-        json!(["Vegetarian", "Nut allergy"])
+        json!("Vegetarian\nNut allergy")
     );
     let stored: Vec<u8> = sqlx::query_scalar("select dietary_preferences from users where id = $1")
         .bind(USER)
@@ -66,13 +66,13 @@ async fn dietary_preferences_are_saved_encrypted_and_deleted(db: PgPool) -> colo
     assert!(!contains(&stored, "Vegetarian"), "stored in plain text");
 
     // Answered with none.
-    app.put("/v0/user/dietary-preferences")
+    app.patch("/v0/user")
         .header("authorization", format!("Bearer {USER}"))
-        .body_json(&json!([]))
+        .body_json(&json!({ "dietary_preferences": "" }))
         .send()
         .await
         .assert_status_is_ok();
-    assert_eq!(me().await["dietary_preferences"], json!([]));
+    assert_eq!(me().await["dietary_preferences"], json!(""));
 
     // Withdrawn: gone, and asked again.
     app.delete("/v0/user/dietary-preferences")
@@ -95,14 +95,16 @@ async fn dietary_preferences_reject_invalid_lines(db: PgPool) -> color_eyre::Res
     let ctx = Context::new(Some(db.clone().into()), false).await?;
     insert_user(&db, &ctx).await;
     let app = lib::get_test_client(db.clone()).await?;
-    let too_many: Vec<String> = (0..21).map(|i| format!("Line {i}")).collect();
+    let too_many: String = (0..21)
+        .map(|i| format!("Line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
     for body in [
-        json!(too_many),
-        json!(["x".repeat(201)]),
-        json!(["Vegan\nGluten-free"]),
+        json!({ "dietary_preferences": too_many }),
+        json!({ "dietary_preferences": "x".repeat(201) }),
     ] {
         let response = app
-            .put("/v0/user/dietary-preferences")
+            .patch("/v0/user")
             .header("authorization", format!("Bearer {USER}"))
             .body_json(&body)
             .send()

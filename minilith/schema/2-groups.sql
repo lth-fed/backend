@@ -90,3 +90,15 @@ create table sales_targets (
     email text not null,
     iban text not null
 );
+
+-- Contact links and phone numbers shown on a group's page. A phone number is just a row whose
+-- `link` is a `tel:` URI, so both live in one ordered list.
+create table group_links (
+    id uuid primary key default uuidv4(),
+    group_id uuid not null references groups(id) on delete cascade,
+    idx integer not null,
+    name jsonb not null,
+    link text not null,
+    unique (group_id, idx)
+);
+create index group_links_group on group_links(group_id);
