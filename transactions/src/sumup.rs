@@ -1,6 +1,6 @@
 //! `SumUp` card payments and readers, on top of the official `sumup` SDK.
 
-use minilith_errors::{MinilithEndpointError, MinilithErrorOptionExt as _, MinilithResult};
+use minilith_errors::{MinilithEndpointError, MinilithResult};
 use poem_openapi::Object;
 use sumup::Currency;
 use sumup::resources::checkouts::HostedCheckout;
@@ -156,21 +156,23 @@ pub(crate) async fn create_checkout(
     })
 }
 
+/// Reads a hosted checkout. `None` when `SumUp` no longer knows it (it cannot be paid then).
+///
 /// # Errors
 ///
-/// `SumUp` API errors.
+/// `SumUp` API errors other than `404`.
 pub(crate) async fn get_checkout(
     ctx: &Context,
     client_id: &str,
     checkout_id: &str,
-) -> MinilithResult<Checkout> {
+) -> MinilithResult<Option<Checkout>> {
     let client = ctx.get_sumup_client(client_id).await?;
-    let checkout = client
-        .checkouts()
-        .get(checkout_id)
-        .await
-        .map_err(|error| map_err(&error))?;
-    Ok(Checkout {
+    let checkout = match client.checkouts().get(checkout_id).await {
+        Ok(checkout) => checkout,
+        Err(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND) => return Ok(None),
+        Err(error) => return Err(map_err(&error)),
+    };
+    Ok(Some(Checkout {
         id: checkout.id.unwrap_or_else(|| checkout_id.to_owned()),
         status: map_checkout_status(checkout.status.as_ref()),
         hosted_checkout_url: checkout.hosted_checkout_url,
@@ -181,11 +183,12 @@ pub(crate) async fn get_checkout(
             .iter()
             .find(|transaction| transaction.status == Some(sumup::TransactionStatus::Successful))
             .and_then(|transaction| transaction.id.clone()),
-    })
+    }))
 }
 
 /// Cancels a pending checkout. Returns `Ok(false)` when `SumUp` says it can no longer be
-/// cancelled (it was paid or already expired in the meantime).
+/// cancelled (it was paid or already expired in the meantime). A checkout `SumUp` does not know
+/// counts as cancelled: it can never be paid.
 ///
 /// # Errors
 ///
@@ -198,11 +201,17 @@ pub(crate) async fn deactivate_checkout(
     let client = ctx.get_sumup_client(client_id).await?;
     match client.checkouts().deactivate(checkout_id).await {
         Ok(_) => Ok(true),
+        Err(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND) => Ok(true),
         Err(error) => {
             // `SumUp` rejects cancelling checkouts that are already paid or expired. Either way
             // the caller re-reads the checkout, so there is nothing to recover from here — only
-            // report it (4xx: expected, otherwise: alert) and treat it as "not cancelled".
-            drop(map_err(&error));
+            // report unexpected failures (4xx: expected) and treat it as "not cancelled".
+            if !error
+                .status()
+                .is_some_and(|status| status.is_client_error())
+            {
+                drop(map_err(&error));
+            }
             Ok(false)
         }
     }
@@ -352,22 +361,29 @@ pub(crate) async fn create_reader_checkout(
 
 /// `(status, client_transaction_id)` of a reader checkout.
 ///
+/// `None` when `SumUp` no longer knows the checkout (or the reader): it can no longer be paid,
+/// and the stored client transaction id is the only way to find out whether it was paid.
+///
 /// # Errors
 ///
-/// `SumUp` API errors.
+/// `SumUp` API errors other than `404`.
 pub(crate) async fn get_reader_checkout(
     ctx: &Context,
     client_id: &str,
     reader_id: &str,
     checkout_id: &str,
-) -> MinilithResult<(CheckoutStatus, String)> {
+) -> MinilithResult<Option<(CheckoutStatus, String)>> {
     use sumup::resources::readers::GetReaderCheckoutResponseDataStatus as Sdk;
     let client = ctx.get_sumup_client(client_id).await?;
-    let GetReaderCheckoutResponse { data } = client
+    let response = client
         .readers()
         .get_checkout(&client.merchant_code, reader_id, checkout_id)
-        .await
-        .map_err(|error| map_err(&error))?;
+        .await;
+    let GetReaderCheckoutResponse { data } = match response {
+        Ok(response) => response,
+        Err(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND) => return Ok(None),
+        Err(error) => return Err(map_err(&error)),
+    };
     let status = match data.payment_status.as_str() {
         "successful" => CheckoutStatus::Paid,
         "failed" | "cancelled" => CheckoutStatus::Failed,
@@ -377,7 +393,40 @@ pub(crate) async fn get_reader_checkout(
             Sdk::Pending | Sdk::Other(_) => CheckoutStatus::Pending,
         },
     };
-    Ok((status, data.client_transaction_id))
+    Ok(Some((status, data.client_transaction_id)))
+}
+
+/// Stops the payment waiting on a physical reader.
+///
+/// `Ok(true)` means `SumUp` accepted the termination, or the reader is no longer on the merchant
+/// account (so nothing can be paid on it). `Ok(false)` means `SumUp` refused: the reader is not
+/// waiting for a card, so the checkout has already finished.
+///
+/// # Errors
+///
+/// `SumUp` API errors other than `4xx`.
+pub(crate) async fn terminate_reader_checkout(
+    ctx: &Context,
+    client_id: &str,
+    reader_id: &str,
+) -> MinilithResult<bool> {
+    let client = ctx.get_sumup_client(client_id).await?;
+    match client
+        .readers()
+        .terminate_checkout(&client.merchant_code, reader_id)
+        .await
+    {
+        Ok(()) => Ok(true),
+        Err(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND) => Ok(true),
+        Err(error)
+            if error
+                .status()
+                .is_some_and(|status| status.is_client_error()) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(map_err(&error)),
+    }
 }
 
 /// What `SumUp` knows about refunds on a payment transaction.
@@ -418,18 +467,21 @@ pub(crate) async fn refund_state(
     })
 }
 
-/// Resolves the `SumUp` transaction id for a `client_transaction_id` (reader payments).
+/// Resolves the `SumUp` payment transaction id for a reader checkout's `client_transaction_id`.
+///
+/// `None` when no successful transaction exists for it, i.e. nothing was charged. This is what
+/// tells a checkout that `SumUp` has forgotten apart from a payment we never learned about.
 ///
 /// # Errors
 ///
-/// `SumUp` API errors.
-pub(crate) async fn transaction_id_for_client_transaction(
+/// `SumUp` API errors other than `404`.
+pub(crate) async fn paid_reader_transaction(
     ctx: &Context,
     client_id: &str,
     client_transaction_id: &str,
-) -> MinilithResult<String> {
+) -> MinilithResult<Option<String>> {
     let client = ctx.get_sumup_client(client_id).await?;
-    let transaction = client
+    let response = client
         .transactions()
         .get(
             &client.merchant_code,
@@ -437,9 +489,16 @@ pub(crate) async fn transaction_id_for_client_transaction(
                 .client_transaction_id(client_transaction_id)
                 .build(),
         )
-        .await
-        .map_err(|error| map_err(&error))?;
-    transaction
-        .id
-        .wrap_err_internal("sumup: transaction has no id")
+        .await;
+    let transaction = match response {
+        Ok(transaction) => transaction,
+        Err(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND) => return Ok(None),
+        Err(error) => return Err(map_err(&error)),
+    };
+    Ok(match transaction.status {
+        Some(sumup::TransactionStatus::Successful | sumup::TransactionStatus::Refunded) => {
+            transaction.id
+        }
+        _ => None,
+    })
 }

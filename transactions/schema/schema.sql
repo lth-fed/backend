@@ -13,8 +13,8 @@ create table client_ids (
     sumup_api_key text,
     sumup_merchant_code text,
     -- Fraction of the amount charged as our transaction fee, e.g. 0.015 for 1.5 %.
-    sumup_online_fee_fraction double precision not null default 0,
-    sumup_physical_fee_fraction double precision not null default 0,
+    sumup_online_fee_fraction double precision not null default 0.0149,
+    sumup_physical_fee_fraction double precision not null default 0.0079,
 
     -- for receipts
     name text not null,
@@ -69,6 +69,10 @@ create table transactions (
     sumup_checkout_id text,
     -- set when the checkout was started on a physical reader
     sumup_reader_id text,
+    -- SumUp's client transaction id for reader checkouts. The reader checkout resource is
+    -- ephemeral, so this is how we find out whether a vanished checkout was actually paid.
+    sumup_client_transaction_id text,
+
     -- set instead of deleting rows, so clients can tell "not created yet" from "cancelled"
     cancelled_at timestamptz,
     refund_reference text,

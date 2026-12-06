@@ -336,30 +336,73 @@ impl Context {
                 "",
             )),
             Provider::Sumup => {
-                let checkout_id = sqlx::query_scalar!(
-                    "select sumup_checkout_id from transactions where id = $1",
+                let row = sqlx::query!(
+                    "select sumup_checkout_id, sumup_reader_id, sumup_client_transaction_id
+                    from transactions where id = $1",
                     transaction.id,
                 )
                 .fetch_optional(&self.db)
                 .await?
-                .flatten()
-                .wrap_err_internal(
+                .wrap_err_internal("l1: sumup transaction row missing")?;
+                let checkout_id = row.sumup_checkout_id.wrap_err_internal(
                     "l1: no sumup_checkout_id was associated with a sumup transaction",
                 )?;
+                if let Some(reader_id) = row.sumup_reader_id.as_deref() {
+                    // Make sure the payment did not go through (e.g. the callback never reached
+                    // us) before cancelling it.
+                    if let Some(client_transaction_id) = row.sumup_client_transaction_id.as_deref()
+                        && sumup::paid_reader_transaction(
+                            self,
+                            &transaction.client_id,
+                            client_transaction_id,
+                        )
+                        .await?
+                        .is_some()
+                    {
+                        return Err(MinilithEndpointError::bad_frontend_code(
+                            "user in middle of paying",
+                            (transaction.id, "reader payment went through"),
+                        ));
+                    }
+                    if sumup::terminate_reader_checkout(self, &transaction.client_id, reader_id)
+                        .await?
+                    {
+                        return Ok(());
+                    }
+                    // The reader refused (it is not waiting for a card), so find out what the
+                    // checkout ended as.
+                    return match sumup::get_reader_checkout(
+                        self,
+                        &transaction.client_id,
+                        reader_id,
+                        &checkout_id,
+                    )
+                    .await?
+                    {
+                        Some((sumup::CheckoutStatus::Pending, _)) => {
+                            Err(MinilithEndpointError::bad_frontend_code(
+                                "user in middle of paying",
+                                (transaction.id, "reader checkout still pending"),
+                            ))
+                        }
+                        // Failed, or `SumUp` no longer knows the checkout: it cannot be paid.
+                        Some(_) | None => Ok(()),
+                    };
+                }
                 if sumup::deactivate_checkout(self, &transaction.client_id, &checkout_id).await? {
                     return Ok(());
                 }
                 // Not cancellable anymore, so find out what actually happened. `check_timeouts`
                 // reconciles via `fetch_transaction_info` when this returns an error.
-                let checkout =
-                    sumup::get_checkout(self, &transaction.client_id, &checkout_id).await?;
-                if checkout.status == sumup::CheckoutStatus::Expired {
-                    Ok(())
-                } else {
-                    Err(MinilithEndpointError::bad_frontend_code(
-                        "user in middle of paying",
-                        (transaction.id, checkout.status),
-                    ))
+                match sumup::get_checkout(self, &transaction.client_id, &checkout_id).await? {
+                    Some(checkout) if checkout.status != sumup::CheckoutStatus::Expired => {
+                        Err(MinilithEndpointError::bad_frontend_code(
+                            "user in middle of paying",
+                            (transaction.id, checkout.status),
+                        ))
+                    }
+                    // Expired, or `SumUp` no longer knows the checkout: it cannot be paid.
+                    Some(_) | None => Ok(()),
                 }
             }
             Provider::Free => Err(MinilithEndpointError::bad_frontend_code(

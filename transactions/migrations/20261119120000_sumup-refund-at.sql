@@ -38,8 +38,8 @@ alter table "public"."transactions" add column "sumup_checkout_id" text;
 drop table "public"."stripe_checkouts";
 drop table "public"."stripe_customers";
 
-alter table "public"."client_ids" add column "sumup_online_fee_fraction" double precision not null default 0;
-alter table "public"."client_ids" add column "sumup_physical_fee_fraction" double precision not null default 0;
+alter table "public"."client_ids" add column "sumup_online_fee_fraction" double precision not null default 0.0149;
+alter table "public"."client_ids" add column "sumup_physical_fee_fraction" double precision not null default 0.0079;
 
 alter table "public"."transactions" add column "cancelled_at" timestamp with time zone;
 alter table "public"."transactions" add column "sumup_reader_id" text;

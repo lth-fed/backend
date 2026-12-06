@@ -758,28 +758,29 @@ impl Route {
             .iter()
             .fold(String::new(), |acc, ware| (acc + &ware.name) + ", ");
         let description = description.trim_end_matches(", ");
-        let (redirect_url, checkout_id) = if let Some(reader_id) = &body.reader_id {
-            let (checkout_id, _client_transaction_id) = sumup::create_reader_checkout(
-                self,
-                &auth.client_id,
-                reader_id,
-                total_amount,
-                description,
-            )
-            .await?;
-            (None, checkout_id)
-        } else {
-            let checkout = sumup::create_checkout(
-                self,
-                &auth.client_id,
-                body.id,
-                total_amount,
-                description,
-                body.redirect_url.as_deref(),
-            )
-            .await?;
-            (checkout.hosted_checkout_url, checkout.id)
-        };
+        let (redirect_url, checkout_id, client_transaction_id) =
+            if let Some(reader_id) = &body.reader_id {
+                let (checkout_id, client_transaction_id) = sumup::create_reader_checkout(
+                    self,
+                    &auth.client_id,
+                    reader_id,
+                    total_amount,
+                    description,
+                )
+                .await?;
+                (None, checkout_id, Some(client_transaction_id))
+            } else {
+                let checkout = sumup::create_checkout(
+                    self,
+                    &auth.client_id,
+                    body.id,
+                    total_amount,
+                    description,
+                    body.redirect_url.as_deref(),
+                )
+                .await?;
+                (checkout.hosted_checkout_url, checkout.id, None)
+            };
         let mut txn = self.db.begin().await?;
         ensure_id_unused(body.id, &mut txn).await?;
         sqlx::query!(
@@ -787,8 +788,8 @@ impl Route {
             // the checkout), but the column is NOT NULL.
             "insert into transactions (id, customer_id, client_id, callback_url_v1,
                 timeout, provider, total_transaction_fee, callback_identifier,
-                sumup_checkout_id, sumup_reader_id)
-            values ($1, $2, $3, $4, $5, 'sumup'::provider, $6, $7, $8, $9)",
+                sumup_checkout_id, sumup_reader_id, sumup_client_transaction_id)
+            values ($1, $2, $3, $4, $5, 'sumup'::provider, $6, $7, $8, $9, $10)",
             body.id,
             body.customer_id,
             auth.client_id,
@@ -798,6 +799,7 @@ impl Route {
             Uuid::nil(),
             checkout_id,
             body.reader_id,
+            client_transaction_id,
         )
         .execute(&mut txn.executor())
         .await?;

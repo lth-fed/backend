@@ -19,6 +19,7 @@ struct TxnData {
     provider: Provider,
     sumup_checkout_id: Option<String>,
     sumup_reader_id: Option<String>,
+    sumup_client_transaction_id: Option<String>,
 }
 /// # Errors
 ///
@@ -69,50 +70,10 @@ async fn fetch_transaction_info(ctx: &Context, txn: TxnData) -> MinilithResult<C
             else {
                 return Ok(ControlFlow::Continue(()));
             };
-            let (status, payment_reference) = if let Some(reader_id) =
-                txn.sumup_reader_id.as_deref()
-            {
-                let Ok((status, client_transaction_id)) =
-                    sumup::get_reader_checkout(ctx, &txn.client_id, reader_id, checkout_id).await
-                else {
-                    return Ok(ControlFlow::Continue(()));
-                };
-                let payment_reference = if status == sumup::CheckoutStatus::Paid {
-                    sumup::transaction_id_for_client_transaction(
-                        ctx,
-                        &txn.client_id,
-                        &client_transaction_id,
-                    )
-                    .await
-                    .ok()
-                } else {
-                    None
-                };
-                (status, payment_reference)
-            } else {
-                let Ok(checkout) = sumup::get_checkout(ctx, &txn.client_id, checkout_id).await
-                else {
-                    return Ok(ControlFlow::Continue(()));
-                };
-                let payment_reference =
-                    checkout.transaction_id().unwrap_or(&checkout.id).to_owned();
-                (checkout.status, Some(payment_reference))
+            let Some(callback) = sumup_callback_state(ctx, &txn, checkout_id).await else {
+                return Ok(ControlFlow::Continue(()));
             };
-            let status = match status {
-                sumup::CheckoutStatus::Paid => Some(swish::Status::Paid),
-                sumup::CheckoutStatus::Expired | sumup::CheckoutStatus::Failed => {
-                    Some(swish::Status::Cancelled)
-                }
-                sumup::CheckoutStatus::Pending => None,
-            };
-            swish::Callback {
-                id: txn.id,
-                payment_reference: (status == Some(swish::Status::Paid))
-                    .then(|| payment_reference.unwrap_or_default())
-                    .filter(|reference| !reference.is_empty()),
-                status,
-                error_message: None,
-            }
+            callback
         }
         // Legacy Stripe rows have nothing left to poll; free payments are instantly paid.
         Provider::Stripe | Provider::Free => {
@@ -121,6 +82,73 @@ async fn fetch_transaction_info(ctx: &Context, txn: TxnData) -> MinilithResult<C
     };
     handle_callback_to_us(ctx, data, None).await?;
     Ok(ControlFlow::Continue(()))
+}
+
+/// The state `SumUp` reports for `txn`, or `None` while it cannot tell us (the caller retries).
+///
+/// A reader checkout whose resource is gone (or whose reader is gone) is resolved through the
+/// client transaction id stored at creation: a successful transaction there means the customer
+/// paid after all, otherwise the timeout sweep cancels it.
+async fn sumup_callback_state(
+    ctx: &Context,
+    txn: &TxnData,
+    checkout_id: &str,
+) -> Option<swish::Callback> {
+    let (status, payment_reference) = if let Some(reader_id) = txn.sumup_reader_id.as_deref() {
+        match sumup::get_reader_checkout(ctx, &txn.client_id, reader_id, checkout_id).await {
+            Ok(Some((status, client_transaction_id))) => {
+                let payment_reference = if status == sumup::CheckoutStatus::Paid {
+                    match sumup::paid_reader_transaction(
+                        ctx,
+                        &txn.client_id,
+                        &client_transaction_id,
+                    )
+                    .await
+                    {
+                        Ok(Some(reference)) => Some(reference),
+                        // The payment is not in the transaction history yet: retry on the next
+                        // sweep instead of reporting a paid state we cannot refund.
+                        Ok(None) | Err(_) => return None,
+                    }
+                } else {
+                    None
+                };
+                (status, payment_reference)
+            }
+            Ok(None) => {
+                let client_transaction_id = txn.sumup_client_transaction_id.as_deref()?;
+                match sumup::paid_reader_transaction(ctx, &txn.client_id, client_transaction_id)
+                    .await
+                {
+                    Ok(Some(reference)) => (sumup::CheckoutStatus::Paid, Some(reference)),
+                    Ok(None) | Err(_) => return None,
+                }
+            }
+            Err(_) => return None,
+        }
+    } else {
+        let checkout = sumup::get_checkout(ctx, &txn.client_id, checkout_id)
+            .await
+            .ok()
+            .flatten()?;
+        let payment_reference = checkout.transaction_id().unwrap_or(&checkout.id).to_owned();
+        (checkout.status, Some(payment_reference))
+    };
+    let status = match status {
+        sumup::CheckoutStatus::Paid => Some(swish::Status::Paid),
+        sumup::CheckoutStatus::Expired | sumup::CheckoutStatus::Failed => {
+            Some(swish::Status::Cancelled)
+        }
+        sumup::CheckoutStatus::Pending => None,
+    };
+    Some(swish::Callback {
+        id: txn.id,
+        payment_reference: (status == Some(swish::Status::Paid))
+            .then(|| payment_reference.unwrap_or_default())
+            .filter(|reference| !reference.is_empty()),
+        status,
+        error_message: None,
+    })
 }
 
 /// Re-polls the transaction owning `checkout_id` and tells the client about any state change.
@@ -135,7 +163,7 @@ pub(crate) async fn check_sumup_checkout(ctx: &Context, checkout_id: &str) -> Mi
     let Some(txn) = sqlx::query_as!(
         TxnData,
         "select id, client_id, provider as \"provider: Provider\",
-            sumup_checkout_id, sumup_reader_id
+            sumup_checkout_id, sumup_reader_id, sumup_client_transaction_id
         from transactions
         where sumup_checkout_id = $1",
         checkout_id
@@ -157,7 +185,7 @@ pub async fn initial_checks(ctx: &Arc<Context>) -> MinilithResult<()> {
     let unpaid_transactions = sqlx::query_as!(
         TxnData,
         "select id, provider as \"provider: Provider\", client_id,
-            sumup_checkout_id, sumup_reader_id
+            sumup_checkout_id, sumup_reader_id, sumup_client_transaction_id
         from transactions
         where payment_reference is null
         and cancelled_at is null"
@@ -428,7 +456,7 @@ pub async fn check_timeouts(ctx: &Context) -> MinilithResult<()> {
             let txn = sqlx::query_as!(
                 TxnData,
                 "select id, client_id, provider as \"provider: Provider\",
-                sumup_checkout_id, sumup_reader_id
+                sumup_checkout_id, sumup_reader_id, sumup_client_transaction_id
                 from transactions
                 where id = $1",
                 transaction.id

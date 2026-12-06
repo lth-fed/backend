@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select sumup_checkout_id, sumup_reader_id, sumup_client_transaction_id\n                    from transactions where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sumup_checkout_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "sumup_reader_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "sumup_client_transaction_id",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "fb1046db30eb938d9f29c1e8b4378c073eb0b9625303debec7f955ab24fc3cbb"
+}

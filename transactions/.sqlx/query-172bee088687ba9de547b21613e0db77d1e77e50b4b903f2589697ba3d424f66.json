@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, provider as \"provider: Provider\", client_id,\n            sumup_checkout_id, sumup_reader_id\n        from transactions\n        where payment_reference is null\n        and cancelled_at is null",
+  "query": "select id, client_id, provider as \"provider: Provider\",\n                sumup_checkout_id, sumup_reader_id, sumup_client_transaction_id\n                from transactions\n                where id = $1",
   "describe": {
     "columns": [
       {
@@ -10,6 +10,11 @@
       },
       {
         "ordinal": 1,
+        "name": "client_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
         "name": "provider: Provider",
         "type_info": {
           "Custom": {
@@ -26,11 +31,6 @@
         }
       },
       {
-        "ordinal": 2,
-        "name": "client_id",
-        "type_info": "Text"
-      },
-      {
         "ordinal": 3,
         "name": "sumup_checkout_id",
         "type_info": "Text"
@@ -39,18 +39,26 @@
         "ordinal": 4,
         "name": "sumup_reader_id",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "sumup_client_transaction_id",
+        "type_info": "Text"
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid"
+      ]
     },
     "nullable": [
       false,
       false,
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "70315ecef57a26d02eb609f775d0e85f0b6bd5ed45e23790185856c79f798525"
+  "hash": "172bee088687ba9de547b21613e0db77d1e77e50b4b903f2589697ba3d424f66"
 }
