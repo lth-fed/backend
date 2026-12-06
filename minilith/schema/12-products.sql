@@ -469,26 +469,43 @@ from product_addons addon
 inner join product_addon_options option on option.product_addon_id = addon.id
 where addon.is_base_price;
 
--- The price range a product can be sold for: its base price plus the most expensive option of
--- every add-on a customer may pick (the activity's set and the product's own set).
+-- The price range a product can be sold for, over every add-on a customer may pick (the
+-- activity's set and the product's own set):
+-- - `price_min`, what it costs at the least: its base price plus the cheapest option of every
+--   required add-on. A required add-on with a text field adds nothing, because text alone answers
+--   it. This is the price clients show.
+-- - `price_max`: its base price plus the most expensive option of every add-on. Above
+--   `price_min`, a client says "from".
 create view product_price_ranges as
+with pickable as (
+    select link.product_id, addon.id, addon.required, addon.has_text_field
+    from product_addon_links link
+    inner join product_addons addon
+        on addon.id = link.addon_id and not addon.is_base_price
+    inner join products product on product.id = link.product_id
+    where addon.set_id in (
+        product.id,
+        (select assignment.activity_id from product_activity_assignments assignment
+            where assignment.product_id = product.id
+            order by assignment.activity_id limit 1)
+    )
+)
 select
     product.id as product_id,
-    base.price as price_min,
+    base.price + coalesce((
+        select sum((select min(option.price)
+            from product_addon_options option
+            where option.product_addon_id = addon.id))
+        from pickable addon
+        where addon.product_id = product.id
+        and addon.required and not addon.has_text_field
+    ), '0'::money) as price_min,
     base.price + coalesce((
         select sum((select max(option.price)
             from product_addon_options option
             where option.product_addon_id = addon.id))
-        from product_addon_links link
-        inner join product_addons addon
-            on addon.id = link.addon_id and not addon.is_base_price
-        where link.product_id = product.id
-        and addon.set_id in (
-            product.id,
-            (select assignment.activity_id from product_activity_assignments assignment
-                where assignment.product_id = product.id
-                order by assignment.activity_id limit 1)
-        )
+        from pickable addon
+        where addon.product_id = product.id
     ), '0'::money) as price_max
 from products product
 inner join product_base_prices base on base.product_id = product.id;

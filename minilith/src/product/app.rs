@@ -61,11 +61,14 @@ pub struct AppProduct {
     pub name: IS,
     pub description: IS,
     pub image_url: Option<String>,
-    /// The product's own base price (the hidden base-price add-on).
-    pub base_price: i64,
-    /// The product's own (base) price.
+    /// The product's own price, without any add-on: what a purchase total starts from before the
+    /// chosen options are added.
+    pub price_base: i64,
+    /// The least a customer can pay: the base price plus the cheapest option of every required
+    /// add-on without a text field (text alone answers one).
     pub price_min: i64,
-    /// Base price plus the most expensive option of every add-on.
+    /// Base price plus the most expensive option of every add-on. Above `price_min`, show the
+    /// price as "from `price_min`".
     pub price_max: i64,
     pub max_uses: i32,
     /// `None` when the stock is not managed automatically (physical sales only).
@@ -342,7 +345,7 @@ async fn load_products(
             product.description as "description!: DIS",
             image.url as "image_url?",
             (select base.price from product_base_prices base
-                where base.product_id = product.id) as "base_price!",
+                where base.product_id = product.id) as "price_base!",
             (select range.price_min from product_price_ranges range
                 where range.product_id = product.id) as "price_min!",
             (select range.price_max from product_price_ranges range
@@ -463,7 +466,7 @@ async fn load_products(
         name: row.name.0,
         description: row.description.0,
         image_url: row.image_url,
-        base_price: row.base_price.0,
+        price_base: row.price_base.0,
         price_min: row.price_min.0,
         price_max: row.price_max.0,
         max_uses: row.max_uses,
