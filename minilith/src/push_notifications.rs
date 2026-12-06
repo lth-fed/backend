@@ -706,97 +706,6 @@ pub(crate) async fn send_notifications(
     Ok(removed_devices)
 }
 
-#[derive(Clone, Debug)]
-pub struct Router {
-    pub context: ContextWrapper,
-}
-impl Deref for Router {
-    type Target = ContextWrapper;
-    fn deref(&self) -> &Self::Target {
-        &self.context
-    }
-}
-
-#[derive(Object)]
-struct RegisterRequest {
-    platform: PushPlatform,
-    push_token: String,
-    device_id: String,
-}
-#[derive(Object)]
-struct DeregisterRequest {
-    device_id: String,
-}
-
-#[OpenApi(prefix_path = "/v0/push")]
-impl Router {
-    /// # Errors
-    ///
-    /// DB.
-    #[oai(path = "/register", method = "post")]
-    async fn register_device(&self, user: User, body: Json<RegisterRequest>) -> MinilithResult<()> {
-        let mut transaction = self.db.begin().await?;
-
-        // A provider token also identifies one installation. Remove an obsolete installation row
-        // before assigning the token and device ID to the currently authenticated user.
-        #[allow(trivial_casts, reason = "sqlx")]
-        sqlx::query!(
-            "delete from push_devices
-            where platform = $1
-            and push_token = $2
-            and device_id != $3",
-            body.platform as PushPlatform,
-            &body.push_token,
-            body.device_id,
-        )
-        .execute(&mut transaction.executor())
-        .await?;
-
-        #[allow(trivial_casts, reason = "sqlx")]
-        sqlx::query!(
-            "insert into push_devices
-            (user_id, device_id, push_token, platform)
-            values ($1, $2, $3, $4)
-            on conflict (device_id) do update set
-            user_id = excluded.user_id,
-            push_token = excluded.push_token,
-            platform = excluded.platform,
-            updated_at = now()",
-            user.get_id(),
-            body.device_id,
-            &body.push_token,
-            body.platform as PushPlatform
-        )
-        .execute(&mut transaction.executor())
-        .await?;
-
-        transaction.commit().await?;
-        Ok(())
-    }
-    /// Call this before logging out.
-    ///
-    /// # Errors
-    ///
-    /// DB.
-    #[oai(path = "/deregister", method = "post")]
-    async fn deregister_device(
-        &self,
-        auth: User,
-        body: Json<DeregisterRequest>,
-    ) -> MinilithResult<()> {
-        sqlx::query!(
-            "delete from push_devices
-            where device_id = $1 and user_id = $2",
-            body.device_id,
-            auth.get_id()
-        )
-        .execute(&self.db)
-        .await?;
-
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -971,5 +880,123 @@ mod tests {
             .unwrap();
         assert!(find(&db, user, EVERYONE).await.read);
         assert!(find(&db, user, TAGGED_NEWS).await.read);
+    }
+}
+
+/// Stores (or moves) a device's push token for `user_id`. Shared by `/v1/push/register` and the
+/// released app's `/v0/push/register`.
+///
+/// # Errors
+///
+/// DB.
+pub async fn register_device(
+    db: &PgPool,
+    user_id: &str,
+    body: &RegisterRequest,
+) -> MinilithResult<()> {
+    let mut transaction = db.begin().await?;
+
+    // A provider token also identifies one installation. Remove an obsolete installation row
+    // before assigning the token and device ID to the currently authenticated user.
+    #[allow(trivial_casts, reason = "sqlx")]
+    sqlx::query!(
+        "delete from push_devices
+            where platform = $1
+            and push_token = $2
+            and device_id != $3",
+        body.platform as PushPlatform,
+        &body.push_token,
+        body.device_id,
+    )
+    .execute(&mut transaction.executor())
+    .await?;
+
+    #[allow(trivial_casts, reason = "sqlx")]
+    sqlx::query!(
+        "insert into push_devices
+            (user_id, device_id, push_token, platform)
+            values ($1, $2, $3, $4)
+            on conflict (device_id) do update set
+            user_id = excluded.user_id,
+            push_token = excluded.push_token,
+            platform = excluded.platform,
+            updated_at = now()",
+        user_id,
+        body.device_id,
+        &body.push_token,
+        body.platform as PushPlatform
+    )
+    .execute(&mut transaction.executor())
+    .await?;
+
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Removes a device owned by `user_id`. Shared by `/v1/push/deregister` and `/v0/push/deregister`.
+///
+/// # Errors
+///
+/// DB.
+pub async fn deregister_device(db: &PgPool, user_id: &str, device_id: &str) -> MinilithResult<()> {
+    sqlx::query!(
+        "delete from push_devices
+            where device_id = $1 and user_id = $2",
+        device_id,
+        user_id
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+pub struct AppRouter {
+    pub context: ContextWrapper,
+}
+impl Deref for AppRouter {
+    type Target = ContextWrapper;
+    fn deref(&self) -> &Self::Target {
+        &self.context
+    }
+}
+
+#[derive(Debug, Object)]
+pub struct RegisterRequest {
+    platform: PushPlatform,
+    push_token: String,
+    device_id: String,
+}
+#[derive(Debug, Object)]
+pub struct DeregisterRequest {
+    pub device_id: String,
+}
+
+#[OpenApi(prefix_path = "/v1/push")]
+impl AppRouter {
+    /// # Errors
+    ///
+    /// AUTH, DB.
+    #[oai(path = "/register", method = "post")]
+    async fn register_app_device(
+        &self,
+        user: User,
+        body: Json<RegisterRequest>,
+    ) -> MinilithResult<()> {
+        register_device(&self.db, user.get_id(), &body).await
+    }
+
+    /// Call this before logging out.
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB.
+    #[oai(path = "/deregister", method = "post")]
+    async fn deregister_app_device(
+        &self,
+        user: User,
+        body: Json<DeregisterRequest>,
+    ) -> MinilithResult<()> {
+        deregister_device(&self.db, user.get_id(), &body.device_id).await
     }
 }

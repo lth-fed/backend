@@ -145,29 +145,3 @@ pub(super) struct PurchasedTicket {
     /// False if we have transferred it.
     pub(super) owned_by_me: bool,
 }
-#[derive(Object, Debug)]
-pub struct Kind {
-    #[oai(flatten)]
-    pub inner: TicketBase,
-    pub price: i64,
-    pub purchasing_available_start: OffsetDateTime,
-    pub purchasing_available_stop: OffsetDateTime,
-    pub max_tickets: i32,
-    pub for_visibility: bool,
-    pub min_tickets: i32,
-    pub reserved_or_purchased_tickets: i32,
-    pub allow_transfer_ticket_start: OffsetDateTime,
-    pub allow_transfer_ticket_stop: OffsetDateTime,
-    /// A recipient must belong to one of these groups or a descendant.
-    pub transfer_group_ids: Vec<Uuid>,
-    pub has_been_purchased: bool,
-    pub has_been_released: bool,
-    pub allowed_group_ids: Vec<Uuid>,
-    pub available_addons: Vec<AvailableAddon>,
-}
-
-impl Kind {
-    pub(crate) fn activity_id(&self) -> Uuid {
-        self.inner.activity_id
-    }
-}

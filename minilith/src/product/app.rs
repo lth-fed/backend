@@ -1,8 +1,7 @@
 //! Product-first application (end-user) API.
 //!
 //! Everything here is expressed in terms of products and purchases, mirroring
-//! the admin product API and the database. The deprecated ticket API in
-//! [`super::legacy`] stays as a thin transport shim over the same operations.
+//! the admin product API and the database.
 
 #![allow(
     clippy::module_name_repetitions,

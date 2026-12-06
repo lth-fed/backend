@@ -7,93 +7,12 @@ use poem_openapi::payload::{Binary, Response};
 use uuid::Uuid;
 
 use super::models::{
-    Addon, AddonOption, AvailableAddon, Kind, PurchasedAddon, PurchasedTicket, TicketBase,
+    Addon, AddonOption, AvailableAddon, PurchasedAddon, PurchasedTicket, TicketBase,
 };
 use crate::{
     ContextWrapper, DbInternationalizedString as DIS, MinilithEndpointError, MinilithResult,
     activities::Location, transactions,
 };
-
-/// Loads a ticket kind without checking activity access. Callers must
-/// authorize the request before returning the value to a client.
-#[allow(
-    clippy::too_many_lines,
-    reason = "keeps the existing ticket-kind query and mapping in one reusable loader"
-)]
-pub(crate) async fn load_ticket_kind_unchecked(
-    ctx: &ContextWrapper,
-    id: Uuid,
-) -> MinilithResult<Kind> {
-    let mut ticket_kind = sqlx::query!(
-        "select
-            name as \"name!: DIS\",
-            (select base.price from product_base_prices base
-                where base.product_id = products.id) as \"price!\",
-            sales_start,
-            sales_stop,
-            coalesce(sales_stock, 0) as \"available!\",
-            (select count(*)::int from purchases where product_id = products.id) as \"purchased_count!\",
-            (select assignment.activity_id from product_activity_assignments assignment
-                where assignment.product_id = products.id
-                order by assignment.activity_id limit 1) as \"activity_id?\",
-            resale_start, resale_stop,
-            been_purchased,
-            tickets_been_released
-        from products where id = $1 and kind = 'ticket'",
-        id
-    )
-    .map(|row| Kind {
-        inner: TicketBase {
-            ticket_kind_id: id,
-            ticket_kind_name: row.name.0,
-            activity_id: row.activity_id.unwrap_or_default(),
-        },
-        price: row.price.0,
-        purchasing_available_start: row.sales_start,
-        purchasing_available_stop: row.sales_stop,
-        // the API keeps its old shape; a visibility ticket is a sold-out free ticket
-        max_tickets: row.available + row.purchased_count,
-        for_visibility: row.available == 0 && row.price.0 == 0,
-        min_tickets: 0,
-        reserved_or_purchased_tickets: row.purchased_count,
-        allow_transfer_ticket_start: row.resale_start,
-        allow_transfer_ticket_stop: row.resale_stop,
-        has_been_purchased: row.been_purchased,
-        has_been_released: row.tickets_been_released,
-        allowed_group_ids: Vec::new(),
-        transfer_group_ids: Vec::new(),
-        available_addons: Vec::new(),
-    })
-    .fetch_optional(&ctx.db)
-    .await?
-    .wrap_err_not_found()?;
-
-    ticket_kind.allowed_group_ids = sqlx::query_scalar!(
-        r#"select group_id from product_allowed_groups
-        where product_id = $1 order by group_id"#,
-        id,
-    )
-    .fetch_all(&ctx.db)
-    .await?;
-
-    ticket_kind.transfer_group_ids = sqlx::query_scalar!(
-        r#"select group_id from product_transfer_groups
-        where product_id = $1 order by group_id"#,
-        id,
-    )
-    .fetch_all(&ctx.db)
-    .await?;
-
-    ticket_kind.available_addons = load_addons(
-        &mut ctx.db.begin().await?,
-        ticket_kind.activity_id(),
-        Some(id),
-        false,
-    )
-    .await?;
-
-    Ok(ticket_kind)
-}
 
 /// Loads the add-ons of one set, optionally filtered to those linked to `ticket_kind_id`.
 /// `include_base` chooses whether the automatic base-price add-on is part of the result: only
@@ -189,19 +108,6 @@ pub(crate) async fn load_purchasable_addons(
         addons.extend(load_addons(txn, product_id, Some(product_id), false).await?);
     }
     Ok(addons)
-}
-
-/// Loads a ticket kind after verifying that the user may view its activity.
-pub(super) async fn get_ticket_kind(
-    ctx: &ContextWrapper,
-    user_id: &str,
-    id: Uuid,
-) -> MinilithResult<Kind> {
-    let ticket_kind = load_ticket_kind_unchecked(ctx, id).await?;
-
-    ctx.test_activity_access(user_id, &ticket_kind.activity_id())
-        .await?;
-    Ok(ticket_kind)
 }
 
 #[allow(clippy::too_many_lines, reason = "linear ticket and add-on mapping")]

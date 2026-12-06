@@ -2,7 +2,7 @@ use std::ops::Deref;
 
 use fed_auth_verifier::User;
 use minilith_errors::MinilithEndpointError;
-use poem_openapi::param::{Path, Query};
+use poem_openapi::param::Query;
 use poem_openapi::payload::Json;
 use poem_openapi::{Object, OpenApi};
 use sqlx::postgres::types::PgPoint;
@@ -117,17 +117,6 @@ struct BriefActivity {
     earliest_purchasable_ticket_release: Option<OffsetDateTime>,
 }
 
-#[derive(Object)]
-struct ActivityTicketKind {
-    id: Uuid,
-    name: InternationalizedString,
-    price: i64,
-    purchasing_available_start: OffsetDateTime,
-    purchasing_available_stop: OffsetDateTime,
-    /// Null if there's not a shortage of tickets.
-    tickets_left: Option<i32>,
-}
-
 #[derive(Clone, Debug)]
 pub struct Router {
     pub context: ContextWrapper,
@@ -139,17 +128,16 @@ impl Deref for Router {
     }
 }
 
-#[OpenApi(prefix_path = "/v0/activities")]
+#[OpenApi(prefix_path = "/v1")]
 impl Router {
     /// `paging_start` & `paging_end` have to both be null or not null.
     /// They cannot be more than 50 days apart.
-    /// That is mainly useful for admins, for normal users not including them results in all
-    /// upcoming activities.
+    /// Not including them results in all upcoming activities.
     ///
     /// # Errors
     ///
     /// DB, AUTH.
-    #[oai(path = "/", method = "get")]
+    #[oai(path = "/activities", method = "get")]
     async fn list(
         &self,
         user: User,
@@ -203,95 +191,6 @@ impl Router {
         .await?;
 
         Ok(Json(activities))
-    }
-    /// # Errors
-    ///
-    /// - user might not be allowed to access this activity
-    /// - activity not found
-    #[oai(path = "/:id", method = "get")]
-    pub async fn details(&self, user: User, id: Path<Uuid>) -> MinilithResult<Json<Activity>> {
-        activity_details(self, user, id.0).await.map(Json)
-    }
-    /// The ticket kinds not purchasable due to membership check are not shown.
-    ///
-    /// # Errors
-    ///
-    /// - user might not be allowed to access this activity
-    #[oai(path = "/:id/ticket-kinds", method = "get")]
-    async fn kinds(
-        &self,
-        user: User,
-        id: Path<Uuid>,
-    ) -> MinilithResult<Json<Vec<ActivityTicketKind>>> {
-        self.test_activity_access(user.get_id(), &id.0).await?;
-        let kinds = sqlx::query!(
-            r#"select kind.id,
-            kind.name as "name!: DIS",
-            (select base.price from product_base_prices base
-                where base.product_id = kind.id) as "price!",
-            kind.sales_start,
-            kind.sales_stop,
-            coalesce(kind.sales_stock, 0) as "available_tickets!"
-
-            from products as kind
-            inner join product_activity_assignments assignment
-                on assignment.product_id = kind.id
-            where assignment.activity_id = $1
-            and kind.kind = 'ticket'
-            and (
-                (
-                    exists (
-                        select 1
-                        from group_memberships
-                        inner join groups member_group on member_group.id = group_memberships.group_id
-                        inner join product_allowed_groups tk_ag on tk_ag.product_id = kind.id
-                        inner join groups allowed_group on allowed_group.id = tk_ag.group_id
-                            and allowed_group.path @> member_group.path
-
-                        where group_memberships.user_id = $2
-                        and (
-                            not group_memberships.specific
-                            or tk_ag.group_id = group_memberships.group_id
-                        )
-                    )
-                )
-                or exists (select 1 from product_buyers buyer
-                    where buyer.activity_id = $1 and buyer.product_id = kind.id
-                    and buyer.user_id = $2)
-                -- admin
-                or exists (select 1 from group_adminships admin
-                    inner join activity_hosts host on admin.group_id = host.group_id
-                    where admin.user_id = $2
-                    and host.activity_id = $1
-                )
-            )
-            -- an invite to a specific kind replaces the activity's base ticket
-            and not exists (
-                select 1
-                from product_buyers invite
-                inner join activities invited_activity on invited_activity.id = invite.activity_id
-                where invite.user_id = $2
-                and invite.activity_id = $1
-                and invite.product_id <> kind.id
-                and invited_activity.base_ticket = kind.id
-            )
-            "#,
-            id.0,
-            user.get_id()
-        )
-        .map(|kind| {
-            ActivityTicketKind {
-                id: kind.id,
-                name: kind.name.0,
-                price: kind.price.0,
-                purchasing_available_start: kind.sales_start,
-                purchasing_available_stop: kind.sales_stop,
-                tickets_left: (kind.available_tickets < 10).then_some(kind.available_tickets),
-            }
-        })
-        .fetch_all(&self.db)
-        .await?;
-        Ok(Json(kinds))
     }
 }
 

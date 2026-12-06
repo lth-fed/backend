@@ -21,8 +21,9 @@ pub struct ValidateActivity {
     image_url: String,
 }
 
-/// What a scanned ticket QR says. The codes are JSON, and exactly one of `created_at` and
-/// `owner_id` is needed:
+/// `POST /v1/purchase-uses/validate`: a scanned ticket QR.
+///
+/// The codes are JSON, and exactly one of `created_at` and `owner_id` is needed:
 ///
 /// - The app's own code, `{"tid": "<use id>", "t": <unix time, seconds>}`, which the app writes
 ///   every time it shows the ticket, so a screenshot goes stale. Send `tid` as `use_id` and `t` as
@@ -31,16 +32,6 @@ pub struct ValidateActivity {
 ///   (`/v1/purchases/{id}/apple-pass`), which cannot change. Send `uid` as `owner_id`; it is
 ///   accepted for as long as the ticket has that owner, so a transfer invalidates the passes
 ///   already in Wallet.
-#[derive(Object)]
-pub struct ValidateRequest {
-    /// The id of the `purchase_uses` row encoded in the QR. Old QR codes carried the
-    /// purchase id; the products migration backfills that as a use id.
-    pub purchased_ticket_id: Uuid,
-    pub created_at: OffsetDateTime,
-}
-
-/// Current shape of the validation request (`POST /v1/purchase-uses/validate`). The QR payloads
-/// are described on [`ValidateRequest`].
 #[derive(Object)]
 pub struct ValidateUseRequest {
     /// `tid`: the id of the `purchase_uses` row encoded in the QR.

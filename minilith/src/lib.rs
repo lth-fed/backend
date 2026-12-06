@@ -7,7 +7,7 @@ use opentelemetry::trace::TracerProvider as _;
 use poem::http::Method;
 use poem::middleware::{Cors, OpenTelemetryMetrics, OpenTelemetryTracing};
 use poem::{Endpoint, EndpointExt as _, Route};
-use poem_openapi::OpenApiService;
+use poem_openapi::{OpenApi, OpenApiService};
 
 mod accounting;
 pub mod activities;
@@ -19,6 +19,7 @@ pub mod apple_wallet;
 pub mod context;
 pub mod group;
 pub mod healthcheck;
+pub mod legacy_app;
 pub mod news;
 pub mod product;
 pub mod push_notifications;
@@ -85,6 +86,69 @@ impl From<DbInternationalizedString> for InternationalizedString {
     }
 }
 
+fn routers(context: &Arc<Context>) -> impl OpenApi {
+    (
+        admin::Router {
+            context: Arc::clone(context),
+        },
+        admin_purchases::Router {
+            context: Arc::clone(context),
+        },
+        activities::Router {
+            context: Arc::clone(context),
+        },
+        api::Router {
+            context: Arc::clone(context),
+        },
+        (
+            group::AppRouter {
+                context: Arc::clone(context),
+            },
+            group::links::Router {
+                context: Arc::clone(context),
+            },
+        ),
+        product::CallbackRouter {
+            context: Arc::clone(context),
+        },
+        product::app::AppRouter {
+            context: Arc::clone(context),
+        },
+        healthcheck::Router {
+            context: Arc::clone(context),
+        },
+        legacy_app::Router {
+            context: Arc::clone(context),
+        },
+        tags::Router {
+            context: Arc::clone(context),
+        },
+        tags::AdminRouter {
+            context: Arc::clone(context),
+        },
+        (
+            user::Router {
+                context: Arc::clone(context),
+            },
+            user::AppRouter {
+                context: Arc::clone(context),
+            },
+        ),
+        vote::Router {
+            context: Arc::clone(context),
+        },
+        vote::AdminRouter {
+            context: Arc::clone(context),
+        },
+        news::AdminRouter {
+            context: Arc::clone(context),
+        },
+        news::Router {
+            context: Arc::clone(context),
+        },
+    )
+}
+
 /// # Errors
 ///
 /// See [`Context::new`].
@@ -122,61 +186,7 @@ pub async fn get_endpoint(
     )
     .await?;
     let api_service = OpenApiService::new(
-        (
-            admin::Router {
-                context: Arc::clone(&context),
-            },
-            admin_purchases::Router {
-                context: Arc::clone(&context),
-            },
-            activities::Router {
-                context: Arc::clone(&context),
-            },
-            api::Router {
-                context: Arc::clone(&context),
-            },
-            (
-                group::Router {
-                    context: Arc::clone(&context),
-                },
-                group::links::Router {
-                    context: Arc::clone(&context),
-                },
-            ),
-            product::Router {
-                context: Arc::clone(&context),
-            },
-            product::app::AppRouter {
-                context: Arc::clone(&context),
-            },
-            healthcheck::Router {
-                context: Arc::clone(&context),
-            },
-            push_notifications::Router {
-                context: Arc::clone(&context),
-            },
-            tags::Router {
-                context: Arc::clone(&context),
-            },
-            tags::AdminRouter {
-                context: Arc::clone(&context),
-            },
-            user::Router {
-                context: Arc::clone(&context),
-            },
-            vote::Router {
-                context: Arc::clone(&context),
-            },
-            vote::AdminRouter {
-                context: Arc::clone(&context),
-            },
-            news::AdminRouter {
-                context: Arc::clone(&context),
-            },
-            news::Router {
-                context: Arc::clone(&context),
-            },
-        ),
+        routers(&context),
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
     )

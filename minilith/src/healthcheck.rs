@@ -16,11 +16,20 @@ impl Deref for Router {
     }
 }
 
-#[OpenApi(prefix_path = "/v0")]
+/// Shared by `/v1/healthcheck` and the released app's `/v0/healthcheck`.
+///
+/// # Errors
+///
+/// DB.
+pub async fn check(db: &crate::PgPool) -> MinilithResult<PlainText<String>> {
+    sqlx::query("SELECT 1").fetch_one(db).await?;
+    Ok(PlainText("Ok :)".to_owned()))
+}
+
+#[OpenApi(prefix_path = "/v1")]
 impl Router {
     #[oai(path = "/healthcheck", method = "get")]
     async fn health_check(&self) -> MinilithResult<PlainText<String>> {
-        sqlx::query("SELECT 1").fetch_one(&self.db).await?;
-        Ok(PlainText("Ok :)".to_owned()))
+        check(&self.db).await
     }
 }

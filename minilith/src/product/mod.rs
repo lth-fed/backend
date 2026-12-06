@@ -1,8 +1,7 @@
 //! Product operations (tickets are one kind of product) and their HTTP API.
 //!
-//! [`legacy`] contains the deprecated `/tickets` endpoints kept for older clients.
-//! It only maps the old DTOs onto the same operations as the product API, so it
-//! can be deleted in one go once clients have moved.
+//! [`CallbackRouter`] carries the payment providers' callback, whose URL is
+//! stored per client in the database; the app API lives in [`app`].
 //!
 //! # Authorization invariants
 //!
@@ -19,6 +18,8 @@
 
 use std::ops::Deref;
 
+use poem_openapi::OpenApi;
+
 use crate::{ContextWrapper, MinilithEndpointError, MinilithResult};
 
 mod access;
@@ -27,7 +28,6 @@ pub mod app;
 mod apple_pass;
 pub(crate) mod catalog;
 mod flow;
-mod legacy;
 mod models;
 mod notifications;
 mod purchase;
@@ -44,20 +44,39 @@ mod validation;
     reason = "preserves the public ticket API after splitting the module"
 )]
 pub use models::{
-    Addon, AddonOption, AvailableAddon, Kind, PurchaseProvider, PurchaseStatus, PurchasedAddon,
-    TicketBase,
+    Addon, AddonOption, AvailableAddon, PurchaseProvider, PurchaseStatus, PurchasedAddon,
 };
 
+/// The payment providers' callback (`POST /v0/tickets/callback`). Its URL is
+/// stored per client in `client_ids.callback_url_v1`, so the path cannot move.
 #[derive(Debug, Clone)]
-pub struct Router {
+pub struct CallbackRouter {
     pub context: ContextWrapper,
 }
 
-impl Deref for Router {
+impl Deref for CallbackRouter {
     type Target = ContextWrapper;
 
     fn deref(&self) -> &Self::Target {
         &self.context
+    }
+}
+
+#[OpenApi(prefix_path = "/v0/tickets")]
+impl CallbackRouter {
+    /// # Errors
+    ///
+    /// DB errors.
+    #[oai(path = "/callback", method = "post")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keeps callback states and the cancellation lock order visible in one match"
+    )]
+    pub async fn callback(
+        &self,
+        events: fed_auth_verifier::callbacks::TransactionsCallbackDataV1,
+    ) -> MinilithResult<()> {
+        callback(self, events).await
     }
 }
 

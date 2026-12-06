@@ -9,7 +9,7 @@ mod lib;
 #[sqlx::test]
 async fn basic_healthcheck(db: PgPool) -> color_eyre::Result<()> {
     let app = lib::get_test_client(db).await?;
-    let response = app.get("/v0/healthcheck").send().await;
+    let response = app.get("/v1/healthcheck").send().await;
     response.assert_status_is_ok();
     Ok(())
 }
