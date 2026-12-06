@@ -1,6 +1,6 @@
 create type push_platform as enum ('ios', 'android');
 -- what a push refers to; also sent to clients in the push payload and notification API
-create type notification_kind as enum ('activity', 'news', 'ticket_release', 'transfer', 'reservation', 'reservation_queue', 'refund');
+create type notification_kind as enum ('activity', 'news', 'ticket_release', 'transfer', 'reservation', 'refund', 'reservation_queue');
 
 create table push_devices (
     device_id text primary key,

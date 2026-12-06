@@ -20,8 +20,8 @@
       ]
     },
     "nullable": [
-      null,
-      null
+      true,
+      true
     ]
   },
   "hash": "e39d68013c21266103f46443287f3004260791d2feb4f47440e400bbd3c8ca24"

@@ -21,6 +21,7 @@
                 "ticket_release",
                 "transfer",
                 "reservation",
+                "refund",
                 "reservation_queue"
               ]
             }
