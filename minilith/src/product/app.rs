@@ -57,7 +57,7 @@ pub struct AppProduct {
     pub group_name: IS,
     pub kind: ProductKind,
     /// Whether the caller owns at least one un-refunded copy.
-    pub purchased_by_me: bool,
+    pub owned_by_me: bool,
     pub name: IS,
     pub description: IS,
     pub image_url: Option<String>,
@@ -373,7 +373,7 @@ async fn load_products(
                 where owned.product_id = product.id
                 and owned.owner_id = $1
                 and owned.refunded_id is null
-            ) as "purchased_by_me!"
+            ) as "owned_by_me!"
         from products product
         inner join groups owner on owner.id = product.group_id
         left join images image on image.id = product.image_id
@@ -464,7 +464,7 @@ async fn load_products(
         group_path: row.group_path,
         group_name: row.group_name.0,
         kind: row.kind,
-        purchased_by_me: row.purchased_by_me,
+        owned_by_me: row.owned_by_me,
         name: row.name.0,
         description: row.description.0,
         image_url: row.image_url,
@@ -1094,7 +1094,7 @@ impl AppRouter {
     /// # Errors
     ///
     /// AUTH, DB. NOT FOUND when this server isn't configured to issue passes, or when the caller
-    /// does not hold the ticket. BAD REQUEST when the ticket has not been started (no use yet).
+    /// does not hold the ticket.
     #[oai(path = "/purchases/:id/apple-pass", method = "get")]
     async fn apple_pass(
         &self,
@@ -1114,10 +1114,11 @@ impl AppRouter {
     /// use removes an existing resale listing. Call it only when the user explicitly wants to use
     /// the purchase.
     ///
-    /// **Tickets are the exception:** their QR *is* a use, so the app has to start one to display
-    /// the ticket at all. Showing it spends nothing: a ticket stays transferable and resellable
-    /// while its latest use is unscanned, and is marked used when a verifier scans it. Tickets
-    /// normally have `max_uses = 1`, so call this once and keep showing `last_use_id` after.
+    /// **Tickets are the exception:** their QR *is* a use, so one has to exist to display the
+    /// ticket. Showing it spends nothing: a ticket stays transferable and resellable while its
+    /// latest use is unscanned, and is marked used when a verifier scans it. A ticket paid for
+    /// through this API starts with its use, so clients show `last_use_id` and never call this;
+    /// tickets bought before that have none and need one call here.
     ///
     /// # Errors
     ///

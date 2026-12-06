@@ -1054,6 +1054,21 @@ async fn pay_for_reservation(
     )
     .execute(&mut txn.executor())
     .await?;
+
+    // HACK: a ticket's QR *is* a use, so the apps need a `last_use_id` the moment they have the
+    // ticket: for the ticket screen and for `GET /purchases/{id}/apple-pass`. Start one here
+    // instead of making every client call `POST /purchases/{id}/use` first. It spends nothing —
+    // the ticket is only marked used when a verifier scans the use — and tickets have one use, so
+    // clients keep showing this one.
+    sqlx::query!(
+        "insert into purchase_uses (id, purchase_id)
+        select uuidv4(), $1
+        from products where id = $2 and kind = 'ticket'",
+        row.id,
+        row.product_id,
+    )
+    .execute(&mut txn.executor())
+    .await?;
     if purchased_id != row.id {
         return Err(MinilithEndpointError::internal_error(
             "purchased ticket id differed from its reservation id",

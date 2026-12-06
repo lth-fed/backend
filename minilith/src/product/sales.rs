@@ -515,6 +515,17 @@ pub(super) async fn complete(
         )
         .execute(&mut txn.executor())
         .await?;
+        // HACK: see `pay_for_reservation` — a ticket needs its QR (a use) as soon as it is bought,
+        // or the buyer has no `last_use_id` to show.
+        sqlx::query!(
+            "insert into purchase_uses (id, purchase_id)
+            select uuidv4(), $1
+            from products where id = $2 and kind = 'ticket'",
+            item.id,
+            item.product_id,
+        )
+        .execute(&mut txn.executor())
+        .await?;
     }
     // Deleting the lines cascades their addon snapshots. The header stays for status/audit.
     let removed = sqlx::query!(

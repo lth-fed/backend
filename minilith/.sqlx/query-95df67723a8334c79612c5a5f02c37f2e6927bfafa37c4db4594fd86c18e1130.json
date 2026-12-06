@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into purchase_uses (id, purchase_id)\n        select uuidv4(), $1\n        from products where id = $2 and kind = 'ticket'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95df67723a8334c79612c5a5f02c37f2e6927bfafa37c4db4594fd86c18e1130"
+}
