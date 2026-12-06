@@ -7,7 +7,6 @@ use bin_common::{DebugConfig, Transaction, setup_db};
 use ed25519_dalek::pkcs8::DecodePrivateKey as _;
 use jsonwebtoken::jwk::JwkSet;
 use poem_openapi::Object;
-use samael::service_provider::ServiceProvider;
 
 use base64::Engine as _;
 use color_eyre::{Section as _, eyre::Context as _};
@@ -114,9 +113,7 @@ pub(crate) struct Context {
     // keys
     pub private_key: EncodingKey,
     pub jwks: JwkSet,
-    pub saml_private_key: openssl::pkey::PKey<openssl::pkey::Private>,
-
-    pub service_provider: ServiceProvider,
+    pub saml: Arc<saml2::Saml>,
 
     pub request_counter: opentelemetry::metrics::Counter<u64>,
     pub error_counter: opentelemetry::metrics::Counter<u64>,
@@ -189,7 +186,7 @@ impl Context {
             .tls_danger_accept_invalid_certs(debug.enabled)
             .build()?;
 
-        let (sp, saml_pk) = saml2::get_service_provider(api_domain).await?;
+        let saml = Arc::new(saml2::Saml::new(api_domain).await?);
 
         // so they are grouped with the usual poem errors:
         // https://docs.rs/poem/latest/src/poem/middleware/opentelemetry_metrics.rs.html
@@ -203,8 +200,7 @@ impl Context {
             website_domain,
             private_key,
             jwks,
-            service_provider: sp,
-            saml_private_key: saml_pk,
+            saml,
 
             request_counter: meter
                 .u64_counter("poem_requests_count")
