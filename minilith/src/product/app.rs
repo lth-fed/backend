@@ -127,7 +127,8 @@ pub struct AppPurchase {
     /// unscanned.
     pub uses_left: i32,
     pub max_uses: i32,
-    /// The latest use; its id is what the QR code encodes. `None` until the first use.
+    /// The latest use; its id is `tid` in the QR code (`POST /v1/purchase-uses/validate` says what
+    /// the code contains). `None` until the first use.
     pub last_use_id: Option<Uuid>,
     /// True when the latest use has been scanned by a verifier. Such a ticket cannot be
     /// transferred or resold, because it may already have been used for entry.
@@ -197,7 +198,8 @@ pub struct AppTransferRequest {
 
 #[derive(Debug, Clone, Copy, Object)]
 pub struct AppUseResponse {
-    /// The newly created use. Encode this in the QR code the verifier scans.
+    /// The newly created use. The QR the verifier scans is
+    /// `{"tid": "<this id>", "t": <unix time, seconds>}`.
     pub use_id: Uuid,
     pub uses_left: i32,
 }
@@ -1108,10 +1110,14 @@ impl AppRouter {
     /// `use_id` is the QR payload the verifier scans; `GET /purchases` exposes the
     /// latest one as `last_use_id` so the app can keep showing the same QR.
     ///
-    /// **Using a non-ticket purchase makes it non-transferable and non-resellable.** For a ticket,
-    /// both operations additionally require that the latest use is unscanned. Starting a use
-    /// removes an existing resale listing. The app must only call this when the user explicitly
-    /// wants to use the purchase, never just to display a ticket.
+    /// **Using a non-ticket purchase makes it non-transferable and non-resellable**, and starting a
+    /// use removes an existing resale listing. Call it only when the user explicitly wants to use
+    /// the purchase.
+    ///
+    /// **Tickets are the exception:** their QR *is* a use, so the app has to start one to display
+    /// the ticket at all. Showing it spends nothing: a ticket stays transferable and resellable
+    /// while its latest use is unscanned, and is marked used when a verifier scans it. Tickets
+    /// normally have `max_uses = 1`, so call this once and keep showing `last_use_id` after.
     ///
     /// # Errors
     ///

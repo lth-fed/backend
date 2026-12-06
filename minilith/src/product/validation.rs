@@ -21,13 +21,16 @@ pub struct ValidateActivity {
     image_url: String,
 }
 
-/// What a scanned QR code says. Exactly one of `created_at` and `owner_id` is needed:
+/// What a scanned ticket QR says. The codes are JSON, and exactly one of `created_at` and
+/// `owner_id` is needed:
 ///
-/// - The app's own code, `{"tid", "t"}`, changes every second, so a screenshot goes stale. Send
-///   `t` as `created_at`.
-/// - A wallet pass's code, `{"tid", "uid"}` (`/v1/purchases/{id}/apple-pass`), carries no time, so
-///   it is accepted for as long as the ticket has the owner it was made for. Send `uid` as
-///   `owner_id`.
+/// - The app's own code, `{"tid": "<use id>", "t": <unix time, seconds>}`, which the app writes
+///   every time it shows the ticket, so a screenshot goes stale. Send `tid` as `use_id` and `t` as
+///   `created_at`; it is accepted within a few minutes of the server's clock.
+/// - A Wallet pass's code, `{"tid": "<use id>", "uid": "<owner id>"}`
+///   (`/v1/purchases/{id}/apple-pass`), which cannot change. Send `uid` as `owner_id`; it is
+///   accepted for as long as the ticket has that owner, so a transfer invalidates the passes
+///   already in Wallet.
 #[derive(Object)]
 pub struct ValidateRequest {
     /// The id of the `purchase_uses` row encoded in the QR. Old QR codes carried the
@@ -36,15 +39,15 @@ pub struct ValidateRequest {
     pub created_at: OffsetDateTime,
 }
 
-/// Current shape of the validation request (`POST /v1/purchase-uses/validate`).
+/// Current shape of the validation request (`POST /v1/purchase-uses/validate`). The QR payloads
+/// are described on [`ValidateRequest`].
 #[derive(Object)]
 pub struct ValidateUseRequest {
-    /// The id of the `purchase_uses` row encoded in the QR.
+    /// `tid`: the id of the `purchase_uses` row encoded in the QR.
     pub use_id: Uuid,
-    /// The `t` of the QR payload. `None` for a wallet pass's barcode, which carries no time.
+    /// `t`: when the app made the code. `None` for a wallet pass, whose barcode carries no time.
     pub created_at: Option<OffsetDateTime>,
-    /// The `uid` of a wallet pass's barcode (`GET /purchases/{id}/apple-pass`): the ticket's owner
-    /// when the pass was made.
+    /// `uid`: the ticket's owner when a wallet pass was made.
     pub owner_id: Option<String>,
 }
 #[derive(Object)]
