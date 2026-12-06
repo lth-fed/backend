@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update product_addon_options set price = $2\n        where product_addon_id = (select id from product_addons\n            where set_id = $1 and is_base_price)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Money"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b990e46cd8d254f6a83b90d00652125b9838bfbc85f3833cf52d44b9d7bc332"
+}
