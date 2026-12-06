@@ -114,6 +114,9 @@ pub struct AppPurchase {
     pub image_url: Option<String>,
     /// False if the caller transferred it away.
     pub owned_by_me: bool,
+    /// Whether the caller paid for it, as the original buyer or as a resale buyer. False when it
+    /// was transferred to them, which is when `/purchases/{id}/receipt` would refuse.
+    pub bought_by_me: bool,
     /// Remaining uses. A ticket can still be transferred or resold while its latest use is
     /// unscanned.
     pub uses_left: i32,
@@ -933,6 +936,10 @@ impl AppRouter {
                 owner_group.name as "group_name!: DIS",
                 image.url as "image_url?",
                 (purchase.owner_id = $1) as "owned_by_me!",
+                exists (select 1 from purchase_transactions paid
+                    where paid.purchase_id = purchase.id
+                    and paid.buyer_id = $1
+                    and paid.transaction_id is not null) as "bought_by_me!",
                 product.max_uses,
                 (select count(*)::int from purchase_uses used
                     where used.purchase_id = purchase.id) as "uses_count!",
@@ -989,6 +996,7 @@ impl AppRouter {
             group_name: row.group_name.0,
             image_url: row.image_url,
             owned_by_me: row.owned_by_me,
+            bought_by_me: row.bought_by_me,
             uses_left: row.max_uses - row.uses_count,
             max_uses: row.max_uses,
             last_use_id: row.last_use_id,
