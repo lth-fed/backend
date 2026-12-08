@@ -1,5 +1,15 @@
 You may need to run `createdb -h localhost -p 5432 -U postgres auth` when first starting this.
 
+# Local development data
+
+Import the development admin token with `./test-data/import.sh ./test-data/auth.sql`. Its key is
+the `FED_AUTH_ADMIN_TOKEN` in `minilith/.env`, scoped to the `teknologappen` client.
+
+The admin token decides the `client_id` (JWT `aud`) of every API key created through it, and
+minilith only accepts access tokens whose `aud` is `teknologappen` (its `JwkContext` audience). A
+production admin token therefore has to be inserted with a secret key and
+`client_id = 'teknologappen'` as well; otherwise API keys minted for minilith cannot be verified.
+
 You need to have `xmlsec1` installed to run this.
 
 Use the following to generate the required private key: `openssl genpkey -algorithm ed25519 -outform der | base64`.
