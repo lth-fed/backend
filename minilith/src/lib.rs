@@ -216,9 +216,12 @@ fn minilith_cors(debug: bin_common::DebugConfig) -> Cors {
     let mut allowed_origins = vec![
         "https://app.teknologappen.se",
         "https://admin.teknologappen.se",
+        "https://tickets.teknologappen.se",
+        "https://shop.teknologappen.se",
     ];
     if debug.enabled {
         allowed_origins.extend(["http://localhost:5173", "http://localhost:5175"]);
+        allowed_origins.extend(["http://localhost:5177", "http://localhost:5178"]);
     }
     if debug.service_urls {
         allowed_origins.extend(["http://frontend:5173", "http://admin-frontend:5175"]);
