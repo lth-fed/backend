@@ -57,6 +57,8 @@ create table products (
     store_internal_id text,
     -- stored as parts per million
     store_alcohol_by_volume integer check (store_alcohol_by_volume is null or store_alcohol_by_volume >= 0),
+    -- free-form hint for the admin UI (e.g. "" or "alcohol"); only stored here
+    ui_specialization text not null default '',
 
     tickets_been_released boolean not null default false,
     -- When looking this up, keep in mind it's:

@@ -174,6 +174,7 @@ pub async fn create(admin: &AdminClient, request: &ScenarioRequest<'_>) -> Resul
                     store_online_self_serve: false,
                     store_internal_id: None,
                     store_alcohol_by_volume: None,
+                    ui_specialization: String::new(),
                     tickets_guaranteed: false,
                     tickets_require_other: false,
                     activity_ids: vec![activity_id],

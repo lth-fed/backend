@@ -338,6 +338,7 @@ pub struct PutProduct {
     pub store_online_self_serve: bool,
     pub store_internal_id: Option<String>,
     pub store_alcohol_by_volume: Option<i32>,
+    pub ui_specialization: String,
     pub tickets_guaranteed: bool,
     pub tickets_require_other: bool,
     pub activity_ids: Vec<Uuid>,

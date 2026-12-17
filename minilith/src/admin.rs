@@ -497,6 +497,8 @@ struct PutProduct {
     store_online_self_serve: bool,
     store_internal_id: Option<String>,
     store_alcohol_by_volume: Option<i32>,
+    /// Free-form hint for the admin UI (`""`, `"alcohol"`, …); only stored.
+    ui_specialization: String,
     tickets_guaranteed: bool,
     tickets_require_other: bool,
     /// Replaces the current activity assignments.
@@ -817,6 +819,7 @@ async fn load_admin_product(db: &crate::PgPool, id: Uuid) -> MinilithResult<Admi
             p.store_online_self_serve,
             p.store_internal_id,
             p.store_alcohol_by_volume,
+            p.ui_specialization,
             p.tickets_guaranteed,
             p.tickets_require_other,
             p.tickets_been_released,
@@ -897,6 +900,7 @@ async fn load_admin_product(db: &crate::PgPool, id: Uuid) -> MinilithResult<Admi
             store_online_self_serve: rows.store_online_self_serve,
             store_internal_id: rows.store_internal_id,
             store_alcohol_by_volume: rows.store_alcohol_by_volume,
+            ui_specialization: rows.ui_specialization,
             tickets_guaranteed: rows.tickets_guaranteed,
             tickets_require_other: rows.tickets_require_other,
             activity_ids,
@@ -3597,10 +3601,11 @@ impl Router {
                 sales_stock, stock_real, stock_unit, stock_price, max_uses,
                 sales_start, sales_stop, resale_start, resale_stop,
                 store_general_sales, store_online_self_serve, store_internal_id,
-                store_alcohol_by_volume, tickets_guaranteed, tickets_require_other
+                store_alcohol_by_volume, tickets_guaranteed, tickets_require_other,
+                ui_specialization
             ) values (
                 $1, $2, $3::text::product_kind, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                $14, $15, $16, $17, $18, $19, $20, $21, $22
+                $14, $15, $16, $17, $18, $19, $20, $21, $22, $23
             )
             on conflict (id) do update set
                 group_id = excluded.group_id,
@@ -3623,7 +3628,8 @@ impl Router {
                 store_internal_id = excluded.store_internal_id,
                 store_alcohol_by_volume = excluded.store_alcohol_by_volume,
                 tickets_guaranteed = excluded.tickets_guaranteed,
-                tickets_require_other = excluded.tickets_require_other"#,
+                tickets_require_other = excluded.tickets_require_other,
+                ui_specialization = excluded.ui_specialization"#,
             id,
             body.group_id,
             body.kind.as_str(),
@@ -3646,6 +3652,7 @@ impl Router {
             body.store_alcohol_by_volume,
             body.tickets_guaranteed,
             body.tickets_require_other,
+            body.ui_specialization,
         )
         .execute(&mut txn.executor())
         .await?;
