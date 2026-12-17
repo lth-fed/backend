@@ -105,6 +105,12 @@ async fn seed_group_namespace(
             "Section for Electrical Engineering, Medicine and Technology and the master's programs Embedded Electronics Engineering and Wireless Communication.",
         ),
         (
+            "tlth.e.alkoholforradet",
+            "Alkoholförrådet",
+            "Där godsakerna lagras",
+            "Where the goodies are stored",
+        ),
+        (
             "tlth.m",
             "Maskinsektionen",
             "Sektionen för Maskinteknik, Maskinteknik med teknisk design samt masterprogrammen Production and Material Engineering och Sustainable Energy Engineering.",
@@ -234,6 +240,12 @@ async fn seed_users(ctx: &ContextWrapper) -> color_eyre::Result<()> {
             false,
         ),
         ("email:e@example.org", "E administrator", "tlth.e", true),
+        (
+            "email:e@example.org",
+            "E administrator",
+            "tlth.e.alkoholforradet",
+            true,
+        ),
         ("email:tlth@example.org", "TLTH administrator", "tlth", true),
         (
             "email:informationschef@esek.se",
@@ -344,9 +356,13 @@ async fn sales_target(ctx: &ContextWrapper, group_id: Uuid) -> color_eyre::Resul
 const PRODUCT_TAGS: &[(&str, &str)] = &[
     ("Öl", "Beer"),
     ("Vin", "Wine"),
-    ("Annan alkoholhaltig dryck", "Other alcoholic drink"),
+    (
+        "Annan jäst alkoholdryck",
+        "Other fermented alcoholic beverage",
+    ),
     ("Sprit", "Spirits"),
-    ("Alkoholfritt", "Non-alcoholic"),
+    ("Spritdryck", "Beverage with spirits"),
+    ("Lättdryck", "Non-alcoholic"),
     ("Mat", "Food"),
 ];
 
@@ -524,9 +540,28 @@ async fn seed_activities(ctx: &ContextWrapper, namespace: SeedNamespace) -> colo
                 },
             ],
         },
+        // Replace the placeholder fields with E-sektionen's activity data.
+        ActivitySeed {
+            id: Uuid::from_u128(0x0000_0000_0000_0000_0000_0000_0000_000d),
+            creator_path: "tlth.e",
+            host_paths: &[],
+            responsible_name: "Erik Andersson",
+            responsible_contact: "mailto:e@example.org",
+            title_en: "Egogille",
+            title_sv: "Hybrisgille",
+            description_en: "Roligt gille tror jag. Go dryck. Några klägg",
+            description_sv: "Fun gille i think. Good drinks. Some klägg",
+            location_en: "Edekvata",
+            location_sv: "Edekvata",
+            time_start: dt("2027-02-05T18:00:00Z"),
+            time_end: dt("2027-02-05T23:00:00Z"),
+            image_url: "https://picsum.photos/seed/home-e/640/360",
+            max_tickets: 1,
+            ticket_kinds: &[],
+        },
     ];
 
-    // Per-activity image rows; the URL differs across the three so we
+    // Per-activity image rows; the URL differs across the four so we
     // can't reuse a single image_id like the groups do. The image id is
     // derived deterministically from the activity id so re-runs hit the
     // same row (idempotency).
@@ -761,6 +796,379 @@ async fn seed_activities(ctx: &ContextWrapper, namespace: SeedNamespace) -> colo
     Ok(())
 }
 
+struct ProductSeed<'a> {
+    id: Uuid,
+    group_path: &'a str,
+    name_en: &'a str,
+    name_sv: &'a str,
+    description_en: &'a str,
+    description_sv: &'a str,
+    price_ore: i64,
+    bookkeeping_tag_en: &'a str,
+    bookkeeping_tag_sv: &'a str,
+    alcohol_by_volume: i32,
+    stock_unit: &'a str,
+    sales_stock: Option<i32>,
+}
+
+async fn seed_products(ctx: &ContextWrapper, namespace: SeedNamespace) -> color_eyre::Result<()> {
+    let products: &[ProductSeed] = &[
+        ProductSeed {
+            id: Uuid::from_u128(0x7b9b_c9a8_0b1a_4aad_b5c3_3ed6_d320_6546),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Tuborg Grön",
+            name_sv: "Tuborg Grön",
+            description_en: "Mmmmm",
+            description_sv: "Mmmmm",
+            price_ore: 1_800,
+            bookkeeping_tag_en: "Beer",
+            bookkeeping_tag_sv: "Öl",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 42_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0x7b9b_c9a8_0b1a_4aad_b5c3_3ed6_d320_6543),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "1664 Blanc",
+            name_sv: "1664 Blanc",
+            description_en: "Veteöl",
+            description_sv: "Veteöl",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Beer",
+            bookkeeping_tag_sv: "Öl",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 45_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0x7b9b_c9a8_0b1a_4aad_b5c3_3ed6_d320_6545),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Guinnes Draught",
+            name_sv: "Guinnes Draught",
+            description_en: "Mörkt",
+            description_sv: "Mörkt",
+            price_ore: 3_500,
+            bookkeeping_tag_en: "Beer",
+            bookkeeping_tag_sv: "Öl",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 45_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0001),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Absolut Vodka",
+            name_sv: "Absolut Vodka",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Spirits",
+            bookkeeping_tag_sv: "Sprit",
+            stock_unit: "g",
+            sales_stock: None,
+            alcohol_by_volume: 400_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0002),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Absolut Vodka Citron",
+            name_sv: "Absolut Vodka Citron",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Spirits",
+            bookkeeping_tag_sv: "Sprit",
+            stock_unit: "g",
+            sales_stock: None,
+            alcohol_by_volume: 400_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0003),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Absolut Vodka Vanilj",
+            name_sv: "Absolut Vodka Vanilj",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Spirits",
+            bookkeeping_tag_sv: "Sprit",
+            stock_unit: "g",
+            sales_stock: None,
+            alcohol_by_volume: 400_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0004),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Bäska Droppar",
+            name_sv: "Bäska Droppar",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Spirits",
+            bookkeeping_tag_sv: "Sprit",
+            stock_unit: "g",
+            sales_stock: None,
+            alcohol_by_volume: 385_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0005),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "The Sour Project Grapefruit",
+            name_sv: "The Sour Project Grapefruit",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Other fermented alcoholic beverage",
+            bookkeeping_tag_sv: "Annan jäst alkoholdryck",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 45_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0006),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "The Mojito Project",
+            name_sv: "The Mojito Project",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Beverage with spirits",
+            bookkeeping_tag_sv: "Spritdryck",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 45_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0007),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "The Pina Colada Project",
+            name_sv: "The Pina Colada Project",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Other fermented alcoholic beverage",
+            bookkeeping_tag_sv: "Annan jäst alkoholdryck",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 45_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0008),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "The Bellini Project",
+            name_sv: "The Bellini Project",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Beverage with spirits",
+            bookkeeping_tag_sv: "Spritdryck",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 45_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0009),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "POMPOM Skumtomte",
+            name_sv: "POMPOM Skumtomte",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Other fermented alcoholic beverage",
+            bookkeeping_tag_sv: "Annan jäst alkoholdryck",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 45_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000a),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Vintry's Taverna",
+            name_sv: "Vintry's Taverna",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Wine",
+            bookkeeping_tag_sv: "Vin",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 130_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000b),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Les Fumées Blanches",
+            name_sv: "Les Fumées Blanches",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Wine",
+            bookkeeping_tag_sv: "Vin",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 120_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000c),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Caprice Kir",
+            name_sv: "Caprice Kir",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Wine",
+            bookkeeping_tag_sv: "Vin",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 110_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000d),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Strongbow",
+            name_sv: "Strongbow",
+            description_en: "",
+            description_sv: "",
+            price_ore: 2_500,
+            bookkeeping_tag_en: "Other fermented alcoholic beverage",
+            bookkeeping_tag_sv: "Annan jäst alkoholdryck",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 45_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000e),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Carlsberg Alkoholfri",
+            name_sv: "Carlsberg Alkoholfri",
+            description_en: "",
+            description_sv: "",
+            price_ore: 1_500,
+            bookkeeping_tag_en: "Non-alcoholic",
+            bookkeeping_tag_sv: "Lättdryck",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 5_000,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000f),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Guinness Alkoholfri",
+            name_sv: "Guinness Alkoholfri",
+            description_en: "",
+            description_sv: "",
+            price_ore: 1_500,
+            bookkeeping_tag_en: "Non-alcoholic",
+            bookkeeping_tag_sv: "Lättdryck",
+            stock_unit: "st",
+            sales_stock: Some(i32::MAX),
+            alcohol_by_volume: 0,
+        },
+        ProductSeed {
+            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0010),
+            group_path: "tlth.e.alkoholforradet",
+            name_en: "Skåne Akvavit Alkoholfri",
+            name_sv: "Skåne Akvavit Alkoholfri",
+            description_en: "",
+            description_sv: "",
+            price_ore: 1_500,
+            bookkeeping_tag_en: "Non-alcoholic",
+            bookkeeping_tag_sv: "Lättdryck",
+            stock_unit: "g",
+            sales_stock: None,
+            alcohol_by_volume: 0,
+        },
+    ];
+
+    for product in products {
+        let product_id = namespace.id(product.id);
+        let product_group_path = namespace.path(product.group_path);
+        let product_group_id = group_id(ctx, &product_group_path).await?;
+        let (sales_target_id, sales_group_id) = sales_target(ctx, product_group_id).await?;
+
+        let bookkeeping_tag_id = sqlx::query_scalar!(
+            "select id from product_tags
+         where group_id = $1
+           and name->>'en' = $2
+           and name->>'sv' = $3",
+            sales_group_id,
+            product.bookkeeping_tag_en,
+            product.bookkeeping_tag_sv,
+        )
+        .fetch_one(&ctx.db)
+        .await
+        .wrap_err("lookup product bookkeeping tag")?;
+
+        let name = serde_json::json!({
+            "en": product.name_en,
+            "sv": product.name_sv,
+        });
+        let description = serde_json::json!({
+            "en": product.description_en,
+            "sv": product.description_sv,
+        });
+        let sales_start = OffsetDateTime::UNIX_EPOCH;
+        let sales_stop = dt("3000-01-01T00:00:00Z");
+        let resale_at = OffsetDateTime::now_utc();
+
+        sqlx::query!(
+            "insert into products (
+            id, group_id, kind, name, description, sales_organization,
+            sales_stock, stock_real, stock_unit, stock_price, max_uses,
+            sales_start, sales_stop, resale_start, resale_stop,
+            store_alcohol_by_volume, ui_specialization
+         ) values (
+            $1, $2, 'normal', $3, $4, $5, $10, 0, $11, 0, 1,
+            $6, $7, $8, $8, $9, 'alcohol'
+         )
+         on conflict (id) do update set
+            group_id = excluded.group_id,
+            name = excluded.name,
+            description = excluded.description,
+            sales_organization = excluded.sales_organization,
+            sales_stock = excluded.sales_stock,
+            stock_real = excluded.stock_real,
+            stock_unit = excluded.stock_unit,
+            stock_price = excluded.stock_price,
+            sales_start = excluded.sales_start,
+            sales_stop = excluded.sales_stop,
+            resale_start = excluded.resale_start,
+            resale_stop = excluded.resale_stop,
+            store_alcohol_by_volume = excluded.store_alcohol_by_volume,
+            ui_specialization = excluded.ui_specialization",
+            product_id,
+            product_group_id,
+            name,
+            description,
+            sales_target_id,
+            sales_start,
+            sales_stop,
+            resale_at,
+            product.alcohol_by_volume,
+            product.sales_stock,
+            product.stock_unit,
+        )
+        .execute(&ctx.db)
+        .await
+        .wrap_err_with(|| format!("seed product {}", product.name_en))?;
+
+        let mut txn = ctx.db.begin().await?;
+        save_base_price_addon(
+            &mut txn,
+            product_id,
+            &InternationalizedString(serde_json::from_value(name)?),
+            product.price_ore,
+            &[bookkeeping_tag_id],
+            &[PgMoney(product.price_ore)],
+        )
+        .await
+        .map_err(|error| color_eyre::eyre::eyre!("seed product price: {error:?}"))?;
+        txn.commit().await?;
+    }
+    Ok(())
+}
+
 async fn seed(ctx: &ContextWrapper, override_prod: bool) -> color_eyre::Result<()> {
     seed_image(ctx).await?;
     if ctx.debug.enabled || override_prod {
@@ -770,6 +1178,7 @@ async fn seed(ctx: &ContextWrapper, override_prod: bool) -> color_eyre::Result<(
     seed_users(ctx).await?;
     if ctx.debug.enabled || override_prod {
         seed_activities(ctx, MAIN_NAMESPACE).await?;
+        seed_products(ctx, MAIN_NAMESPACE).await?;
     }
     seed_activities(ctx, EXTERNAL_VALIDATION_NAMESPACE).await?;
     Ok(())
