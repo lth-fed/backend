@@ -81,7 +81,7 @@ pub struct Activity {
     /// Will always be true for users, but may vary for admins.
     pub is_hidden: bool,
     pub is_hidden_for_other_admins: bool,
-    pub max_tickets: i32,
+    pub max_tickets_per_user: i32,
     pub hosts: Vec<Host>,
     /// If there are any tickets for this event.
     pub tickets_exist: bool,
@@ -226,7 +226,7 @@ pub(crate) async fn activity_details(
                 title as "title!: DIS",
                 activities.description as "description!: DIS",
                 location as "location!: Location", time_start, time_end,
-                2147483647 as "max_tickets!",
+                max_tickets_per_user,
                 responsible_name,
                 responsible_contact,
                 images.url as "image_url",
@@ -328,7 +328,7 @@ pub(crate) async fn activity_details(
         is_hidden_for_other_admins: activity.is_hidden_for_other_admins,
         stock_group_id: activity.stock_group_id,
         base_ticket: activity.base_ticket,
-        max_tickets: activity.max_tickets,
+        max_tickets_per_user: activity.max_tickets_per_user,
         hosts,
         tickets_exist: activity.tickets_exist,
         earliest_purchasable_ticket_release: activity.earliest_ticket_release,
