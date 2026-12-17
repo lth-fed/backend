@@ -341,18 +341,14 @@ pub fn spawn(ctx: &ContextWrapper) {
             }
 
             let now = time::OffsetDateTime::now_utc();
-            // next minute on xx:58
-            // TODO(frontend-hack: 25/08/2026): revert to :00, this is because the frontend jitters at :00 - :10 and in :00 -
-            // :01 we may still be actively releasing it.
+            // next minute on xx:00
             #[allow(clippy::unwrap_used, reason = "bruh")]
-            let mut next = now
-                .replace_second(58)
+            let next = now
+                .replace_second(0)
                 .unwrap()
                 .replace_nanosecond(0)
-                .unwrap();
-            if next <= now {
-                next += time::Duration::MINUTE;
-            }
+                .unwrap()
+                + time::Duration::MINUTE;
             let until = next - now;
             tokio::time::sleep(until.unsigned_abs()).await;
         }

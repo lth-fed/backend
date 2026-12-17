@@ -34,45 +34,6 @@ pub(super) async fn queue(
     // Only the activity's base ticket has a reservation queue; everybody else queues there and
     // remembers the kind they want in `original_product_id`.
     let queue_kind = queue_base(&mut txn.executor(), req.ticket_kind).await?;
-    // TODO(frontend-hack: 25/08/2026): frontend doesn't send a DELETE to /queue so we delete it here in case the user
-    // wants to queue for a different ticket kind.
-    match lock_user_purchase_flow(&mut txn, user.get_id(), None, None).await {
-        Ok(flow) => {
-            let queued_for = sqlx::query_scalar!(
-                r#"select coalesce(original_product_id, product_id) as "wanted!"
-                from product_reservation_queuers where user_id = $1"#,
-                user.get_id()
-            )
-            .fetch_optional(&mut txn.executor())
-            .await?;
-            if queued_for.unwrap_or_else(|| flow.product_id()) != req.ticket_kind {
-                let (mut txn, ticket_kind_to_fill) = flow.cancel(ctx, user.get_id(), txn).await?;
-                unlist_user_purchase_flow(&mut txn, user.get_id()).await?;
-
-                let promoted = if let Some(ticket_kind) = ticket_kind_to_fill {
-                    give_reservations(ticket_kind, 1, &mut txn).await?
-                } else {
-                    Vec::new()
-                };
-
-                txn.commit().await?;
-                if let Some(ticket_kind) = ticket_kind_to_fill {
-                    notify_ticket_users(
-                        ctx,
-                        ticket_kind,
-                        promoted,
-                        TicketNotification::Reservation,
-                    );
-                }
-                return Err(MinilithEndpointError::bad_frontend_code(
-                    "your current flow is cancelled, press the button again to place in this queue",
-                    "",
-                ));
-            }
-        }
-        Err(MinilithEndpointError::NotFound(_)) => {}
-        Err(error) => return Err(error),
-    }
     reserve_user_purchase_flow(
         &mut txn,
         &[user.get_id().to_owned()],
@@ -234,7 +195,7 @@ pub(super) async fn status(ctx: &ContextWrapper, user: User) -> MinilithResult<Q
     let flow = wait_for_user_purchase_flow(&mut txn, user.get_id(), None, None)
         .await?
         .wrap_err_not_found()?;
-    match *flow {
+    match flow {
         PurchaseFlow::Reservation => {
             let reservation = sqlx::query!(
                 "select product_id, timeout

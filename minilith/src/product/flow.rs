@@ -1,5 +1,3 @@
-use std::ops::Deref;
-
 use bin_common::Transaction;
 use minilith_errors::{AlertLevel, MinilithErrorOptionExt as _, alert};
 use sqlx::types::time::OffsetDateTime;
@@ -232,23 +230,6 @@ impl PurchaseFlow {
 }
 
 #[derive(Debug)]
-pub(super) struct PurchaseFlowWithKind {
-    product_id: Uuid,
-    flow: PurchaseFlow,
-}
-impl Deref for PurchaseFlowWithKind {
-    type Target = PurchaseFlow;
-    fn deref(&self) -> &Self::Target {
-        &self.flow
-    }
-}
-impl PurchaseFlowWithKind {
-    pub(super) fn product_id(&self) -> Uuid {
-        self.product_id
-    }
-}
-
-#[derive(Debug)]
 struct PurchaseFlowRow {
     product_id: Uuid,
     reservation: Option<String>,
@@ -261,7 +242,7 @@ struct PurchaseFlowRow {
 fn decode_purchase_flow(
     row: PurchaseFlowRow,
     ticket_kind: Option<Uuid>,
-) -> MinilithResult<PurchaseFlowWithKind> {
+) -> MinilithResult<PurchaseFlow> {
     if ticket_kind.is_some_and(|ticket_kind| ticket_kind != row.product_id) {
         return Err(MinilithEndpointError::bad_frontend_code(
             "tried to continue purchase flow with different ticket kind",
@@ -283,10 +264,7 @@ fn decode_purchase_flow(
             ));
         }
     };
-    Ok(PurchaseFlowWithKind {
-        product_id: row.product_id,
-        flow,
-    })
+    Ok(flow)
 }
 async fn process_purchase_flow(
     db: &mut Transaction<'_>,
@@ -294,7 +272,7 @@ async fn process_purchase_flow(
     ticket_kind: Option<Uuid>,
     user_id: &str,
     lock_id: Option<Uuid>,
-) -> MinilithResult<PurchaseFlowWithKind> {
+) -> MinilithResult<PurchaseFlow> {
     if let Some(lock_id) = lock_id
         && row.lock_id != Some(lock_id)
     {
@@ -374,7 +352,7 @@ pub(super) async fn lock_user_purchase_flow(
     user_id: &str,
     ticket_kind: Option<Uuid>,
     lock_id: Option<Uuid>,
-) -> MinilithResult<PurchaseFlowWithKind> {
+) -> MinilithResult<PurchaseFlow> {
     let row = sqlx::query_as!(
         PurchaseFlowRow,
         "select product_id, reservation, release_queue, reservation_queue,
@@ -408,7 +386,7 @@ pub(super) async fn wait_for_user_purchase_flow(
     user_id: &str,
     ticket_kind: Option<Uuid>,
     lock_id: Option<Uuid>,
-) -> MinilithResult<Option<PurchaseFlowWithKind>> {
+) -> MinilithResult<Option<PurchaseFlow>> {
     let row = sqlx::query_as!(
         PurchaseFlowRow,
         "select product_id, reservation, release_queue, reservation_queue,
@@ -433,7 +411,7 @@ pub(super) async fn wait_for_user_purchase_flow(
 pub(super) async fn invalidate_wait_for_user_purchase_flow_on_transaction_id(
     db: &mut Transaction<'_>,
     transaction_id: Uuid,
-) -> MinilithResult<Option<PurchaseFlowWithKind>> {
+) -> MinilithResult<Option<PurchaseFlow>> {
     // Update locks the row
     let row = sqlx::query_as!(
         PurchaseFlowRow,
@@ -458,7 +436,7 @@ pub(super) async fn invalidate_wait_for_user_purchase_flow_on_transaction_id(
 pub(super) async fn wait_for_user_purchase_flow_on_transaction_id(
     db: &mut Transaction<'_>,
     transaction_id: Uuid,
-) -> MinilithResult<Option<PurchaseFlowWithKind>> {
+) -> MinilithResult<Option<PurchaseFlow>> {
     let row = sqlx::query_as!(
         PurchaseFlowRow,
         "with reservation as (

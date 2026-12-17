@@ -54,7 +54,7 @@ pub(super) async fn begin(
     // a transaction_ìd
     let flow =
         lock_user_purchase_flow(&mut txn, user.get_id(), body.ticket_kind.into(), None).await?;
-    if !matches!(*flow, PurchaseFlow::Reservation) {
+    if !matches!(flow, PurchaseFlow::Reservation) {
         return Err(MinilithEndpointError::bad_frontend_code(
             "you don't have a reservation right now",
             "",
@@ -895,7 +895,7 @@ pub(crate) async fn callback(
                 else {
                     continue;
                 };
-                if *flow != PurchaseFlow::Reservation {
+                if flow != PurchaseFlow::Reservation {
                     return Err(MinilithEndpointError::internal_error(
                         "cancelled transaction did not have a reservation purchase flow",
                         flow,
@@ -979,7 +979,7 @@ async fn pay_for_reservation(
         check_missing_paid_reservation(txn, transaction_id).await?;
         return Ok(None);
     };
-    if *flow != PurchaseFlow::Reservation {
+    if flow != PurchaseFlow::Reservation {
         return Err(MinilithEndpointError::internal_error(
             "paid transaction did not have a reservation purchase flow",
             flow,

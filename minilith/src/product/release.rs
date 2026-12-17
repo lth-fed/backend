@@ -685,7 +685,7 @@ pub(super) async fn update_misplaced_queuer(
                 user_id,
             )
         })?;
-    if *flow != PurchaseFlow::ReleaseQueue {
+    if flow != PurchaseFlow::ReleaseQueue {
         return Err(MinilithEndpointError::internal_error(
             "misplaced release queuer has wrong purchase-flow state",
             flow,

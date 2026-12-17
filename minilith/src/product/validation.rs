@@ -113,9 +113,7 @@ pub(super) async fn validate(
     owner_id: Option<&str>,
 ) -> MinilithResult<ValidateResponse> {
     let now = OffsetDateTime::now_utc();
-    // TODO(frontend-hack: 25/08/2026): some people are insane and don't have accurate time on their phone, so we have to
-    // increase leeway before we implement server side time adjustment
-    let leeway = 5 * time::Duration::MINUTE;
+    let leeway = 1 * time::Duration::MINUTE;
     match (created_at, owner_id) {
         // A pass carries no time; the owner is checked below, once the ticket is known.
         (_, Some(_)) => {}
