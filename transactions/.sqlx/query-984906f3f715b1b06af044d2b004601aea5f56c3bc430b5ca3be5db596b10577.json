@@ -77,16 +77,6 @@
         "ordinal": 14,
         "name": "sumup_merchant_code",
         "type_info": "Text"
-      },
-      {
-        "ordinal": 15,
-        "name": "sumup_online_fee_fraction",
-        "type_info": "Float8"
-      },
-      {
-        "ordinal": 16,
-        "name": "sumup_physical_fee_fraction",
-        "type_info": "Float8"
       }
     ],
     "parameters": {
@@ -109,9 +99,7 @@
       false,
       false,
       true,
-      true,
-      false,
-      false
+      true
     ]
   },
   "hash": "984906f3f715b1b06af044d2b004601aea5f56c3bc430b5ca3be5db596b10577"

@@ -12,9 +12,6 @@ create table client_ids (
     -- SumUp card payments. Both are null when the client has no SumUp merchant.
     sumup_api_key text,
     sumup_merchant_code text,
-    -- Fraction of the amount charged as our transaction fee, e.g. 0.015 for 1.5 %.
-    sumup_online_fee_fraction double precision not null default 0.0149,
-    sumup_physical_fee_fraction double precision not null default 0.0079,
 
     -- for receipts
     name text not null,

@@ -709,7 +709,7 @@ impl Route {
                 MinilithEndpointError::unauthorized("callbackIdentifier not valid", "")
             })?;
 
-        callback::handle_callback_to_us(self, body.0, Some(callback_identifier)).await?;
+        callback::handle_callback_to_us(self, body.0, Some(callback_identifier), None).await?;
 
         Ok(())
     }
@@ -731,27 +731,7 @@ impl Route {
         // runs in its own transaction so no connection is held across `SumUp`'s API.
         let mut txn = self.db.begin().await?;
         ensure_id_unused(body.id, &mut txn).await?;
-        let fees = sqlx::query!(
-            "select sumup_online_fee_fraction, sumup_physical_fee_fraction
-            from client_ids where client_id = $1",
-            auth.client_id
-        )
-        .fetch_optional(&mut txn.executor())
-        .await?
-        .wrap_err_internal("client_id not found")?;
         txn.commit().await?;
-
-        let fraction = if body.reader_id.is_some() {
-            fees.sumup_physical_fee_fraction
-        } else {
-            fees.sumup_online_fee_fraction
-        };
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_precision_loss,
-            reason = "ören are far below f64's exact integer range"
-        )]
-        let fee = PgMoney((fraction * total_amount as f64 + 1e-6).floor() as i64);
 
         let description = body
             .wares
@@ -795,7 +775,9 @@ impl Route {
             auth.client_id,
             auth.callback_url_v1,
             body.timeout,
-            fee,
+            // Known only once `SumUp` has charged the card (their fee depends on the card), so
+            // `handle_callback_to_us` writes it on the paid transition.
+            PgMoney(0),
             Uuid::nil(),
             checkout_id,
             body.reader_id,

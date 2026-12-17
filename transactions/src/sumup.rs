@@ -467,10 +467,12 @@ pub(crate) async fn refund_state(
     })
 }
 
-/// Resolves the `SumUp` payment transaction id for a reader checkout's `client_transaction_id`.
+/// Resolves the `SumUp` payment transaction id and the fee we were charged for it for a reader
+/// checkout's `client_transaction_id`.
 ///
 /// `None` when no successful transaction exists for it, i.e. nothing was charged. This is what
-/// tells a checkout that `SumUp` has forgotten apart from a payment we never learned about.
+/// tells a checkout that `SumUp` has forgotten apart from a payment we never learned about. The
+/// fee is `None` when `SumUp` did not report a `fee_amount`.
 ///
 /// # Errors
 ///
@@ -479,7 +481,7 @@ pub(crate) async fn paid_reader_transaction(
     ctx: &Context,
     client_id: &str,
     client_transaction_id: &str,
-) -> MinilithResult<Option<String>> {
+) -> MinilithResult<Option<(String, Option<i64>)>> {
     let client = ctx.get_sumup_client(client_id).await?;
     let response = client
         .transactions()
@@ -495,10 +497,44 @@ pub(crate) async fn paid_reader_transaction(
         Err(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND) => return Ok(None),
         Err(error) => return Err(map_err(&error)),
     };
+    let fee = fee_oren(transaction.fee_amount);
     Ok(match transaction.status {
         Some(sumup::TransactionStatus::Successful | sumup::TransactionStatus::Refunded) => {
-            transaction.id
+            transaction.id.map(|id| (id, fee))
         }
         _ => None,
     })
+}
+
+/// The fee `SumUp` charged for the transaction `transaction_id`, in ören.
+///
+/// `None` when `SumUp` did not report a `fee_amount` (an optional field in their API).
+///
+/// # Errors
+///
+/// `SumUp` API errors.
+pub(crate) async fn transaction_fee(
+    ctx: &Context,
+    client_id: &str,
+    transaction_id: &str,
+) -> MinilithResult<Option<i64>> {
+    let client = ctx.get_sumup_client(client_id).await?;
+    let transaction = client
+        .transactions()
+        .get(
+            &client.merchant_code,
+            GetParams::builder().id(transaction_id).build(),
+        )
+        .await
+        .map_err(|error| map_err(&error))?;
+    Ok(fee_oren(transaction.fee_amount))
+}
+
+/// `SumUp` reports fees in major units of the transaction's currency; we store ören.
+fn fee_oren(fee: Option<f64>) -> Option<i64> {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "fees are far below i64's range"
+    )]
+    fee.map(|fee| (fee * 100.0).round() as i64)
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update transactions\n                set payment_reference = coalesce(payment_reference, $2),\n                    paid_at = coalesce(paid_at, now()),\n                    total_transaction_fee = coalesce($3, total_transaction_fee)\n                where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Money"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c340744483ff88d54e25e6592e21b09ea6fe199f9aa9ce510d3d48a9241e4195"
+}

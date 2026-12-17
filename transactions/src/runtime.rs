@@ -25,7 +25,7 @@ struct TxnData {
 ///
 /// DB errors.
 async fn fetch_transaction_info(ctx: &Context, txn: TxnData) -> MinilithResult<ControlFlow<()>> {
-    let data = match txn.provider {
+    let (data, fee) = match txn.provider {
         Provider::Swish => {
             let Ok(client) = ctx.get_swish_client(&txn.client_id).await else {
                 return Ok(ControlFlow::Continue(()));
@@ -60,7 +60,7 @@ async fn fetch_transaction_info(ctx: &Context, txn: TxnData) -> MinilithResult<C
             ) else {
                 return Ok(ControlFlow::Continue(()));
             };
-            data
+            (data, None)
         }
         Provider::Sumup => {
             let Ok(checkout_id) = txn
@@ -70,18 +70,33 @@ async fn fetch_transaction_info(ctx: &Context, txn: TxnData) -> MinilithResult<C
             else {
                 return Ok(ControlFlow::Continue(()));
             };
-            let Some(callback) = sumup_callback_state(ctx, &txn, checkout_id).await else {
+            let Some((callback, fee)) = sumup_callback_state(ctx, &txn, checkout_id).await else {
                 return Ok(ControlFlow::Continue(()));
             };
-            callback
+            (callback, fee)
         }
         // Legacy Stripe rows have nothing left to poll; free payments are instantly paid.
         Provider::Stripe | Provider::Free => {
             return Ok(ControlFlow::Continue(()));
         }
     };
-    handle_callback_to_us(ctx, data, None).await?;
+    handle_callback_to_us(ctx, data, None, fee).await?;
     Ok(ControlFlow::Continue(()))
+}
+
+/// The `SumUp` fee we record for a paid transaction, in ören: what `SumUp` reported, or `0` with
+/// an alert when it reported none (`fee_amount` is an optional field in their API; their sandbox
+/// never populates it, so debug builds stay quiet).
+fn recorded_sumup_fee(ctx: &Context, fee: Option<i64>) -> i64 {
+    fee.unwrap_or_else(|| {
+        if !ctx.debug.enabled {
+            alert(
+                AlertLevel::L1,
+                "l1: SumUp reported no fee_amount for a paid transaction; recording a fee of 0",
+            );
+        }
+        0
+    })
 }
 
 /// The state `SumUp` reports for `txn`, or `None` while it cannot tell us (the caller retries).
@@ -93,11 +108,11 @@ async fn sumup_callback_state(
     ctx: &Context,
     txn: &TxnData,
     checkout_id: &str,
-) -> Option<swish::Callback> {
-    let (status, payment_reference) = if let Some(reader_id) = txn.sumup_reader_id.as_deref() {
+) -> Option<(swish::Callback, Option<i64>)> {
+    let (status, payment_reference, fee) = if let Some(reader_id) = txn.sumup_reader_id.as_deref() {
         match sumup::get_reader_checkout(ctx, &txn.client_id, reader_id, checkout_id).await {
             Ok(Some((status, client_transaction_id))) => {
-                let payment_reference = if status == sumup::CheckoutStatus::Paid {
+                if status == sumup::CheckoutStatus::Paid {
                     match sumup::paid_reader_transaction(
                         ctx,
                         &txn.client_id,
@@ -105,22 +120,23 @@ async fn sumup_callback_state(
                     )
                     .await
                     {
-                        Ok(Some(reference)) => Some(reference),
+                        Ok(Some((reference, fee))) => (status, Some(reference), fee),
                         // The payment is not in the transaction history yet: retry on the next
                         // sweep instead of reporting a paid state we cannot refund.
                         Ok(None) | Err(_) => return None,
                     }
                 } else {
-                    None
-                };
-                (status, payment_reference)
+                    (status, None, None)
+                }
             }
             Ok(None) => {
                 let client_transaction_id = txn.sumup_client_transaction_id.as_deref()?;
                 match sumup::paid_reader_transaction(ctx, &txn.client_id, client_transaction_id)
                     .await
                 {
-                    Ok(Some(reference)) => (sumup::CheckoutStatus::Paid, Some(reference)),
+                    Ok(Some((reference, fee))) => {
+                        (sumup::CheckoutStatus::Paid, Some(reference), fee)
+                    }
                     Ok(None) | Err(_) => return None,
                 }
             }
@@ -131,8 +147,19 @@ async fn sumup_callback_state(
             .await
             .ok()
             .flatten()?;
+        let fee = if checkout.status == sumup::CheckoutStatus::Paid {
+            match checkout.transaction_id() {
+                Some(id) => match sumup::transaction_fee(ctx, &txn.client_id, id).await {
+                    Ok(fee) => fee,
+                    Err(_) => return None,
+                },
+                None => None,
+            }
+        } else {
+            None
+        };
         let payment_reference = checkout.transaction_id().unwrap_or(&checkout.id).to_owned();
-        (checkout.status, Some(payment_reference))
+        (checkout.status, Some(payment_reference), fee)
     };
     let status = match status {
         sumup::CheckoutStatus::Paid => Some(swish::Status::Paid),
@@ -141,14 +168,18 @@ async fn sumup_callback_state(
         }
         sumup::CheckoutStatus::Pending => None,
     };
-    Some(swish::Callback {
-        id: txn.id,
-        payment_reference: (status == Some(swish::Status::Paid))
-            .then(|| payment_reference.unwrap_or_default())
-            .filter(|reference| !reference.is_empty()),
-        status,
-        error_message: None,
-    })
+    let paid = status == Some(swish::Status::Paid);
+    Some((
+        swish::Callback {
+            id: txn.id,
+            payment_reference: paid
+                .then(|| payment_reference.unwrap_or_default())
+                .filter(|reference| !reference.is_empty()),
+            status,
+            error_message: None,
+        },
+        paid.then(|| recorded_sumup_fee(ctx, fee)),
+    ))
 }
 
 /// Re-polls the transaction owning `checkout_id` and tells the client about any state change.

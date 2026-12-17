@@ -7,6 +7,9 @@ insert into client_ids (
     swish_payment_fee_max,
     swish_refund_fee,
 
+    sumup_api_key,
+    sumup_merchant_code,
+
     name,
     email,
     address,
@@ -26,8 +29,6 @@ values
     '3'::money,
     'lol leak no',
     'M8HCYDCD',
-    0.0149,
-    0.0149,
     'E-sektionen inom TLTH',
     'informationschef@esek.se',
     'Edekvata, plan B i E-huset, LTH

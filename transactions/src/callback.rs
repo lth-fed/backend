@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use minilith_errors::{AlertLevel, MinilithEndpointError, MinilithResult, alert};
 use serde::Serialize;
+use sqlx::postgres::types::PgMoney;
 use tracing::{error, warn};
 use uuid::Uuid;
 
@@ -101,6 +102,9 @@ pub async fn handle_callback_to_us(
     ctx: &Context,
     data: swish::Callback,
     validate_callback_identifier: Option<Uuid>,
+    // The fee to record for this payment, in ören; `None` keeps the stored one. Only `SumUp`
+    // knows its fee after the fact (their pricing depends on the card).
+    fee: Option<i64>,
 ) -> MinilithResult<()> {
     let Some(transaction) = sqlx::query!(
         "select id, callback_identifier, callback_url_v1, client_id
@@ -153,10 +157,12 @@ pub async fn handle_callback_to_us(
             sqlx::query!(
                 "update transactions
                 set payment_reference = coalesce(payment_reference, $2),
-                    paid_at = coalesce(paid_at, now())
+                    paid_at = coalesce(paid_at, now()),
+                    total_transaction_fee = coalesce($3, total_transaction_fee)
                 where id = $1",
                 data.id,
-                payment_reference
+                payment_reference,
+                fee.map(PgMoney)
             )
             .execute(&mut db_transaction.executor())
             .await?;
