@@ -30,19 +30,21 @@ async fn release_next_ticket(ctx: &ContextWrapper) -> MinilithResult<ControlFlow
     let claimed = sqlx::query!(
         r#"with due as (
             select kind.id, kind.sales_start,
-                coalesce((
+                case when kind.kind = 'ticket' then coalesce((
                     select activity.base_ticket
                     from product_activity_assignments assignment
                     inner join activities activity on activity.id = assignment.activity_id
                     where assignment.product_id = kind.id
                     order by activity.id
                     limit 1
-                ), kind.id) as base_ticket
+                ), kind.id) else kind.id end as base_ticket
             from products kind
-            where kind.sales_start > now() - '5 minutes'::interval
+            where kind.tickets_been_released = false
             and kind.sales_start <= now() + '40 seconds'::interval
-            and kind.tickets_been_released = false
-            and kind.kind = 'ticket'
+            -- Tickets have a release moment and are only claimed inside the five minutes after
+            -- it (a ticket older than that was missed and is never released on its own). Every
+            -- other kind is released as soon as it is due: these are sold outside the lottery.
+            and (kind.kind <> 'ticket' or kind.sales_start > now() - '5 minutes'::interval)
         ), chosen as (
             -- One group at a time: every kind that becomes purchasable at the same moment
             -- (`sales_start`) of the same activity is drawn together.

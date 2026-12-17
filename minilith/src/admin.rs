@@ -3260,6 +3260,22 @@ impl Router {
     ) -> MinilithResult<()> {
         check_activity_adminship(&self.db, user.get_id(), activity_id).await?;
         check_product_adminship(&self.db, user.get_id(), product_id).await?;
+        if sqlx::query_scalar!(
+            r#"select exists (
+                select 1 from product_buyers
+                where activity_id = $1 and product_id = $2
+            ) as "has_buyers!""#,
+            activity_id,
+            product_id,
+        )
+        .fetch_one(&self.db)
+        .await?
+        {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "cannot unlink an activity that has invited buyers",
+                "",
+            ));
+        }
         sqlx::query!(
             "delete from product_activity_assignments
             where activity_id = $1 and product_id = $2",
@@ -3527,7 +3543,7 @@ impl Router {
         Json(body): Json<PutProduct>,
     ) -> MinilithResult<()> {
         let existing = sqlx::query!(
-            r#"select tickets_been_released, sales_start from products where id = $1"#,
+            r#"select tickets_been_released, sales_start, kind::text as "kind!" from products where id = $1"#,
             id,
         )
         .fetch_optional(&self.db)
@@ -3555,6 +3571,7 @@ impl Router {
             check_direct_adminship(&self.db, user.get_id(), body.group_id).await?;
         }
         if let Some(existing) = &existing
+            && existing.kind == AdminProductKind::Ticket.as_str()
             && existing.tickets_been_released
             && existing.sales_start != body.sales_start
         {
@@ -3677,15 +3694,34 @@ impl Router {
         // ========
         // Links
         // ========
+        if sqlx::query_scalar!(
+            r#"select exists (
+                select 1 from product_buyers
+                where product_id = $1 and activity_id <> all($2::uuid[])
+            ) as "has_buyers!""#,
+            id,
+            &body.activity_ids,
+        )
+        .fetch_one(&mut txn.executor())
+        .await?
+        {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "cannot unlink an activity that has invited buyers",
+                "activity_ids",
+            ));
+        }
         sqlx::query!(
-            "delete from product_activity_assignments where product_id = $1",
-            id
+            r#"delete from product_activity_assignments
+            where product_id = $1 and activity_id <> all($2::uuid[])"#,
+            id,
+            &body.activity_ids,
         )
         .execute(&mut txn.executor())
         .await?;
         sqlx::query!(
             r#"insert into product_activity_assignments (activity_id, product_id)
-            select activity_id, $1 from unnest($2::uuid[]) activity_id"#,
+            select activity_id, $1 from unnest($2::uuid[]) activity_id
+            on conflict do nothing"#,
             id,
             &body.activity_ids,
         )
@@ -3740,9 +3776,13 @@ impl Router {
             r#"select
                 sales_start,
                 tickets_been_released,
+                kind::text as "kind!",
                 exists (
                     select 1 from purchases where product_id = $1
                 ) as "has_buyers!",
+                exists (
+                    select 1 from product_buyers where product_id = $1
+                ) as "has_invited_buyers!",
                 array(
                     select activity_id from product_activity_assignments
                     where product_id = $1
@@ -3761,7 +3801,13 @@ impl Router {
                 "",
             ));
         }
-        if product.tickets_been_released {
+        if product.has_invited_buyers {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "cannot delete a product with invited buyers",
+                "",
+            ));
+        }
+        if product.tickets_been_released && product.kind == AdminProductKind::Ticket.as_str() {
             return Err(MinilithEndpointError::bad_frontend_code(
                 "cannot delete a product that has been released",
                 "",
