@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select flow.user_id, flow.product_id\n        from users_in_purchase_flow flow\n        inner join product_reservations reservation\n            on reservation.user_id = flow.user_id\n            and reservation.product_id = flow.product_id\n        where reservation.timeout < now()\n        and reservation.transaction_id is null\n        and flow.reservation = flow.user_id\n        order by flow.user_id\n        limit 1\n        for no key update of flow skip locked",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "product_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "53520a66c1a0431ceed2222093f0fb2f71f103617ec7af846c6bcee8ad0b4987"
+}

@@ -188,7 +188,7 @@ pub(super) async fn transfer(
             from purchases
             inner join products kind on kind.id = purchases.product_id
             where purchases.id = $1 and owner_id = $2
-            for update of purchases"#,
+            for no key update of purchases"#,
         body.purchased_ticket_id,
         auth.get_id()
     )

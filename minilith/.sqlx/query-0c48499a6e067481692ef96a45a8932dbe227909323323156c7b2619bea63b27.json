@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select product_id, transaction_id\n                    from product_reservations where user_id = $1\n                    for no key update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "product_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "transaction_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "0c48499a6e067481692ef96a45a8932dbe227909323323156c7b2619bea63b27"
+}

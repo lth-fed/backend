@@ -204,7 +204,7 @@ async fn check_next_notification(ctx: &ContextWrapper) -> MinilithResult<bool> {
         where send_at <= now()
         and sent = false
         order by send_at, id
-        for update skip locked"#
+        for no key update skip locked"#
     )
     .fetch_optional(&mut transaction.executor())
     .await?;
@@ -278,7 +278,7 @@ async fn check_next_accounting_report(ctx: &ContextWrapper) -> MinilithResult<bo
         and time_end < now() - '3 days'::interval
         order by time_end, id
         limit 1
-        for update skip locked"#,
+        for no key update skip locked"#,
     )
     .fetch_optional(&mut transaction.executor())
     .await?;

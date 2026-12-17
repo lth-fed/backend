@@ -317,6 +317,7 @@ pub struct PutCoordinates {
 )]
 pub struct PutProduct {
     pub kind: &'static str,
+    pub group_id: Uuid,
     pub sales_target_id: Uuid,
     pub image_id: Option<Uuid>,
     pub name: I18n,

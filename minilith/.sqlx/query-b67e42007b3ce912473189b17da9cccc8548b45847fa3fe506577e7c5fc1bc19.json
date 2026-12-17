@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select placement_tail from product_reservation_placement_tails where product_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "placement_tail",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b67e42007b3ce912473189b17da9cccc8548b45847fa3fe506577e7c5fc1bc19"
+}

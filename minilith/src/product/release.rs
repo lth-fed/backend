@@ -54,10 +54,12 @@ async fn release_next_ticket(ctx: &ContextWrapper) -> MinilithResult<ControlFlow
         ), guard as (
             -- The base ticket row is the group's mutex. Only the replica holding it claims the
             -- group, so a group is never drawn in halves by two replicas.
+            -- FOR NO KEY UPDATE so the many foreign-key KEY SHARE locks on the ticket
+            -- rows (from purchase flows) do not make this claim skip the group.
             select kind.id
             from products kind
             inner join chosen on chosen.base_ticket = kind.id
-            for update of kind skip locked
+            for no key update of kind skip locked
         ), claimed as (
             update products kind
             set tickets_been_released = true
@@ -153,7 +155,7 @@ async fn release_queuers(db: &mut Transaction<'_>, kind: Uuid) -> MinilithResult
         where flow.product_id = $1
         and flow.release_queue = flow.user_id
         order by flow.user_id
-        for update of flow skip locked",
+        for no key update of flow skip locked",
         kind
     )
     .fetch_all(&mut db.executor())
@@ -554,7 +556,7 @@ pub(super) async fn remove_expired_release_queuers(db: &mut Transaction<'_>) -> 
         where queuer.started_queueing < now() - '20 minutes'::interval
         and flow.release_queue = flow.user_id
         order by flow.user_id
-        for update of flow skip locked"
+        for no key update of flow skip locked"
     )
     .fetch_all(&mut db.executor())
     .await?;
@@ -613,7 +615,7 @@ pub(crate) async fn check_all_tickets(ctx: &ContextWrapper) -> MinilithResult<()
             and flow.release_queue = flow.user_id
             order by flow.user_id
             limit 1
-            for update of flow skip locked"
+            for no key update of flow skip locked"
         )
         .fetch_optional(&mut txn.executor())
         .await?;
@@ -694,8 +696,10 @@ pub(super) async fn update_misplaced_queuer(
     // Only the base ticket has a reservation queue: the user queues there and keeps the kind
     // they wanted.
     let queue_kind = queue_base(&mut db.executor(), ticket_kind).await?;
+    // FOR NO KEY UPDATE for the same reason as in `reserve_ticket_capacity`: it serializes
+    // with the other product-row writers without blocking the foreign-key KEY SHARE locks.
     sqlx::query_scalar!(
-        "select id from products where id = $1 for update",
+        "select id from products where id = $1 for no key update",
         queue_kind
     )
     .fetch_one(&mut db.executor())

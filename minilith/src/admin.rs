@@ -324,11 +324,14 @@ impl AdminProductKind {
 #[derive(Object)]
 struct AdminProduct {
     id: Uuid,
-    group_id: Uuid,
     tickets_been_released: bool,
     been_purchased: bool,
     /// Public URL of the uploaded picture, when the product has one.
     image_url: Option<String>,
+    /// Guaranteed invitees whose copy is still unreserved (included in `sales_stock`).
+    unreserved_invites: i32,
+    /// Everybody invited to this product (guaranteed or not).
+    invited_count: i32,
     #[oai(flatten)]
     fields: PutProduct,
 }
@@ -467,7 +470,9 @@ struct AdminSalesTarget {
 )]
 struct PutProduct {
     kind: AdminProductKind,
-    /// Whose books the sale is written in; also decides the owning group.
+    /// The group that manages this product. May be a subgroup of the sales target's group.
+    group_id: Uuid,
+    /// Whose books the sale is written in.
     sales_target_id: Uuid,
     /// Uploaded picture (`/admin/upload-image`); `None` removes it.
     image_id: Option<Uuid>,
@@ -613,6 +618,7 @@ async fn insert_activity_notification_link(
 /// [`link_activity_visibility_product`] once the activity row is inserted.
 async fn create_activity_visibility_product(
     txn: &mut bin_common::Transaction<'_>,
+    group_id: Uuid,
     sales_target_id: Uuid,
     title: &InternationalizedString,
     description: &InternationalizedString,
@@ -633,24 +639,25 @@ async fn create_activity_visibility_product(
     .await?;
 
     let product_id = Uuid::new_v4();
-    sqlx::query!(
-        r#"insert into products (
+    sqlx::query(
+        "insert into products (
             id, group_id, kind, name, description, sales_organization,
             sales_stock, stock_real, stock_unit, stock_price, max_uses,
             sales_start, sales_stop, resale_start, resale_stop
         )
         select
-            $1, target.group_id, 'activity_visibility', $3, $4, target.id,
+            $1, $2, 'activity_visibility', $3::jsonb, $4::jsonb, target.id,
             0, 0, 'st', 0, 1, $5, $6, $6, $6
         from sales_targets target
-        where target.id = $2"#,
-        product_id,
-        sales_target_id,
-        title.to_json_value(),
-        description.to_json_value(),
-        time_start,
-        time_end,
+        where target.id = $7",
     )
+    .bind(product_id)
+    .bind(group_id)
+    .bind(title.to_json_value())
+    .bind(description.to_json_value())
+    .bind(time_start)
+    .bind(time_end)
+    .bind(sales_target_id)
     .execute(&mut txn.executor())
     .await?;
     // Free, so the base price books nothing.
@@ -776,7 +783,7 @@ async fn check_addon_adminship(
     clippy::too_many_lines,
     reason = "a single linear query for the whole product aggregate"
 )]
-async fn load_admin_product(db: impl PgExecutor<'_>, id: Uuid) -> MinilithResult<AdminProduct> {
+async fn load_admin_product(db: &crate::PgPool, id: Uuid) -> MinilithResult<AdminProduct> {
     let mut rows = sqlx::query!(
         r#"select
             p.id,
@@ -837,14 +844,39 @@ async fn load_admin_product(db: impl PgExecutor<'_>, id: Uuid) -> MinilithResult
     let addon_ids = std::mem::take(&mut rows.addon_ids);
     let bookkeeping_tag_ids = std::mem::take(&mut rows.bookkeeping_tag_ids);
     let bookkeeping_prices = std::mem::take(&mut rows.bookkeeping_prices);
+    let invite_counts = sqlx::query(
+        "select
+            count(*)::int as invited,
+            count(*) filter (where buyer.guaranteed
+                and not exists (
+                    select 1 from purchases purchase
+                    where purchase.product_id = buyer.product_id
+                    and purchase.owner_id = buyer.user_id
+                    and purchase.refunded_id is null
+                )
+                and not exists (
+                    select 1 from product_reservations reservation
+                    where reservation.product_id = buyer.product_id
+                    and reservation.user_id = buyer.user_id
+                ))::int as unreserved
+        from product_buyers buyer
+        where buyer.product_id = $1",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await?;
+    let invited_count: i32 = sqlx::Row::try_get(&invite_counts, "invited")?;
+    let unreserved_invites: i32 = sqlx::Row::try_get(&invite_counts, "unreserved")?;
     Ok(AdminProduct {
         id: rows.id,
-        group_id: rows.group_id,
         tickets_been_released: rows.tickets_been_released,
         been_purchased: rows.been_purchased,
         image_url: rows.image_url,
+        unreserved_invites,
+        invited_count,
         fields: PutProduct {
             kind,
+            group_id: rows.group_id,
             image_id: rows.image_id,
             sales_target_id: rows.sales_organization,
             name: rows.name.0,
@@ -1067,7 +1099,10 @@ async fn lock_group_for_adminship_change(
     db: impl PgExecutor<'_>,
     group_id: Uuid,
 ) -> MinilithResult<()> {
-    sqlx::query_scalar!("select id from groups where id = $1 for update", group_id)
+    // FOR NO KEY UPDATE: every FK pointing at `groups` takes KEY SHARE on this row when a
+    // child row is inserted, and plain FOR UPDATE would block/upgrade-deadlock against it.
+    // Only deletes (which lock the row FOR UPDATE anyway) need the stronger mode.
+    sqlx::query_scalar!("select id from groups where id = $1 for no key update", group_id)
         .fetch_one(db)
         .await?;
     Ok(())
@@ -1285,14 +1320,8 @@ async fn apply_stock_record(
             .await?;
         }
         StockRecordKind::Balance => {
-            // A loss (spillage, a voided bottle): the units leave the physical stock.
-            sqlx::query!(
-                "update products set stock_real = stock_real - $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
+            // A loss is accounted for inside the stock taken out to the activity: the units
+            // already left the physical store with the `take-out`. It does not move stock_real.
         }
         StockRecordKind::Inventory => {
             // A stocktake records the difference between the counted and the booked level, so the
@@ -1360,8 +1389,9 @@ async fn lock_activity(
     txn: &mut sqlx_tracing::Transaction<'_, sqlx::Postgres>,
     activity_id: Uuid,
 ) -> MinilithResult<Uuid> {
+    // FOR NO KEY UPDATE for the same reason as `lock_group_for_adminship_change`.
     sqlx::query_scalar!(
-        "select id from activities where id = $1 for update",
+        "select id from activities where id = $1 for no key update",
         activity_id,
     )
     .fetch_optional(&mut txn.executor())
@@ -1803,7 +1833,7 @@ impl Router {
             from activities
             inner join sales_targets target on target.id = activities.sales_target_id
             where activities.id = $1
-            for update of activities",
+            for no key update of activities",
             id,
         )
         .fetch_optional(&mut txn.executor())
@@ -1877,6 +1907,7 @@ impl Router {
             None => {
                 create_activity_visibility_product(
                     &mut txn,
+                    body.sales_target_group_id,
                     sales_target_id,
                     &body.title,
                     &body.description,
@@ -2338,8 +2369,8 @@ impl Router {
         Query(product_id): Query<Uuid>,
     ) -> MinilithResult<Json<Vec<StockPoint>>> {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
-        let rows = sqlx::query!(
-            r#"select
+        let rows = sqlx::query(
+            "select
                 transaction.time,
                 coalesce(sum(case record.kind
                     when 'purchase' then record.amount
@@ -2348,39 +2379,36 @@ impl Router {
                     when 'refund' then -record.amount
                     when 'take-out' then -record.amount
                     else 0
-                end), 0)::float8 as "delta!",
-                max(case when record.kind = 'balance' then record.amount end)
-                    ::float8 as "balance?"
+                end), 0)::float8 as delta
             from stock_transaction_records record
             inner join stock_transactions transaction on transaction.id = record.transaction_id
             where transaction.group_id = $1 and record.product_id = $2
             group by transaction.id, transaction.time
-            order by transaction.time, transaction.id"#,
-            group_id,
-            product_id,
+            order by transaction.time, transaction.id",
         )
+        .bind(group_id)
+        .bind(product_id)
         .fetch_all(&self.db)
         .await?;
         let mut value = 0.0_f64;
         let mut points = Vec::with_capacity(rows.len());
         for row in rows {
-            if let Some(balance) = row.balance {
-                value = balance;
-            }
-            value += row.delta;
+            let delta: f64 = sqlx::Row::try_get(&row, "delta")?;
+            value += delta;
+            let time: OffsetDateTime = sqlx::Row::try_get(&row, "time")?;
             #[allow(
                 clippy::cast_possible_truncation,
                 reason = "stock counts are whole units and bounded by the column type"
             )]
             points.push(StockPoint {
-                time: row.time,
+                time,
                 stock_real: value.round() as i32,
             });
         }
         Ok(Json(points))
     }
 
-    /// Current stock levels of the group's products.
+    /// Current stock levels of the group's item products.
     ///
     /// # Errors
     ///
@@ -2396,29 +2424,34 @@ impl Router {
         Path(group_id): Path<Uuid>,
     ) -> MinilithResult<Json<Vec<StockLine>>> {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
-        let lines = sqlx::query!(
-            r#"select
+        let rows = sqlx::query(
+            "select
                 id,
-                name as "name!: DIS",
+                name,
                 sales_stock,
                 stock_real,
                 stock_unit,
-                stock_price::float8 as "stock_price!"
+                stock_price::float8 as stock_price
             from products
-            where group_id = $1
-            order by name"#,
-            group_id,
+            where group_id = $1 and kind = 'normal'
+            order by name",
         )
-        .map(|row| StockLine {
-            product_id: row.id,
-            name: row.name.0,
-            sales_stock: row.sales_stock,
-            stock_real: row.stock_real,
-            stock_unit: row.stock_unit,
-            stock_price: row.stock_price as i64,
-        })
+        .bind(group_id)
         .fetch_all(&self.db)
         .await?;
+        let mut lines = Vec::with_capacity(rows.len());
+        for row in rows {
+            let name: DIS = sqlx::Row::try_get(&row, "name")?;
+            let stock_price: f64 = sqlx::Row::try_get(&row, "stock_price")?;
+            lines.push(StockLine {
+                product_id: sqlx::Row::try_get(&row, "id")?,
+                name: name.0,
+                sales_stock: sqlx::Row::try_get(&row, "sales_stock")?,
+                stock_real: sqlx::Row::try_get(&row, "stock_real")?,
+                stock_unit: sqlx::Row::try_get(&row, "stock_unit")?,
+                stock_price: stock_price as i64,
+            });
+        }
         Ok(Json(lines))
     }
 
@@ -2610,7 +2643,7 @@ impl Router {
             from products
             where group_id = $1 and kind = 'normal' and stock_real <> 0
             order by id
-            for update"#,
+            for no key update"#,
             group_id,
         )
         .fetch_all(&mut txn.executor())
@@ -2672,7 +2705,7 @@ impl Router {
     ) -> MinilithResult<()> {
         let mut txn = self.db.begin().await?;
         let existing = sqlx::query!(
-            "select group_id from stock_transactions where id = $1 for update",
+            "select group_id from stock_transactions where id = $1 for no key update",
             id,
         )
         .fetch_optional(&mut txn.executor())
@@ -2696,8 +2729,10 @@ impl Router {
                 "refund" => StockRecordKind::Purchase,
                 "sales" => StockRecordKind::SalesRefund,
                 "sales-refund" => StockRecordKind::Sales,
-                // Reversing a loss or a take-out puts the units back into the physical stock.
-                "take-out" | "balance" => StockRecordKind::PutBack,
+                // Reversing a take-out puts the units back into the physical stock. A
+                // `balance` never moved stock_real, so reversing it is a no-op.
+                "take-out" => StockRecordKind::PutBack,
+                "balance" => StockRecordKind::Balance,
                 "put-back" => StockRecordKind::TakeOut,
                 // An adjustment reverses by negating itself; it has no mirrored kind.
                 "inventory" => StockRecordKind::Inventory,
@@ -3497,25 +3532,23 @@ impl Router {
         for activity_id in &body.activity_ids {
             check_activity_adminship(&self.db, user.get_id(), *activity_id).await?;
         }
-        let group_id = sqlx::query_scalar!(
-            "select group_id from sales_targets where id = $1",
-            body.sales_target_id,
-        )
-        .fetch_optional(&self.db)
-        .await?
-        .wrap_err_bad_frontend("sales target does not exist")?;
+        sqlx::query_scalar::<_, Uuid>("select group_id from sales_targets where id = $1")
+            .bind(body.sales_target_id)
+            .fetch_optional(&self.db)
+            .await?
+            .wrap_err_bad_frontend("sales target does not exist")?;
         if existing.is_some() {
             check_product_adminship(&self.db, user.get_id(), id).await?;
             let previous_group =
                 sqlx::query_scalar!("select group_id from products where id = $1", id,)
                     .fetch_one(&self.db)
                     .await?;
-            if previous_group != group_id {
-                check_direct_adminship(&self.db, user.get_id(), group_id).await?;
+            if previous_group != body.group_id {
+                check_direct_adminship(&self.db, user.get_id(), body.group_id).await?;
             }
         } else if body.activity_ids.is_empty() {
-            // store products have no activity to derive authority from
-            check_direct_adminship(&self.db, user.get_id(), group_id).await?;
+            // Store products have no activity to derive authority from.
+            check_direct_adminship(&self.db, user.get_id(), body.group_id).await?;
         }
         if let Some(existing) = &existing
             && existing.tickets_been_released
@@ -3592,7 +3625,7 @@ impl Router {
                 tickets_guaranteed = excluded.tickets_guaranteed,
                 tickets_require_other = excluded.tickets_require_other"#,
             id,
-            group_id,
+            body.group_id,
             body.kind.as_str(),
             body.image_id,
             body.name.to_json_value(),
@@ -3805,7 +3838,7 @@ impl Router {
                 select notification_id from purchased_ticket_push_notifications
                     where activity_id = $1 and id = $2
             )
-            for update of push_notifications"#,
+            for no key update of push_notifications"#,
             activity_id,
             id,
         )
@@ -4074,7 +4107,7 @@ impl Router {
     ) -> MinilithResult<()> {
         let mut txn = self.db.begin().await?;
         let old_path = sqlx::query_scalar!(
-            r#"select path as "path!: group::Path" from groups where id = $1 for update"#,
+            r#"select path as "path!: group::Path" from groups where id = $1 for no key update"#,
             id,
         )
         .fetch_optional(&mut txn.executor())
@@ -4867,7 +4900,7 @@ impl Router {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
         let mut txn = self.db.begin().await?;
         let sender = sqlx::query_scalar!(
-            r#"select name as "name!: DIS" from groups where id = $1 for update"#,
+            r#"select name as "name!: DIS" from groups where id = $1 for no key update"#,
             group_id,
         )
         .fetch_one(&mut txn.executor())
@@ -4878,7 +4911,7 @@ impl Router {
             inner join push_notifications on push_notifications.id = news_push_notifications.notification_id
             inner join news on news.id = news_push_notifications.news_id
             where news_push_notifications.id = $1 and news.target_group_id = $2
-            for update of push_notifications"#,
+            for no key update of push_notifications"#,
             id,
             group_id
         )

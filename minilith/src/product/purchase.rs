@@ -576,7 +576,7 @@ pub(super) async fn begin_resale(
         from purchases purchase
         inner join products product on product.id = purchase.product_id
         where purchase.id = $1
-        for update of purchase"#,
+        for no key update of purchase"#,
         purchase_id
     )
     .fetch_optional(&mut txn.executor())
@@ -732,7 +732,7 @@ async fn complete_resale(
             paid_price as \"paid_price!: PgMoney\"
         from purchases
         where resale_transaction_id = $1
-        for update",
+        for no key update",
         transaction_id
     )
     .fetch_optional(&mut txn.executor())
@@ -961,6 +961,58 @@ async fn check_missing_paid_reservation(
     Ok(())
 }
 
+/// App sales of an item for an activity are appended to one automatic stock movement for that
+/// activity. The available stock was already claimed by the reservation, so the record is only
+/// written for the stock report/reconciliation and does not adjust the product again.
+pub(super) async fn record_automatic_activity_sale(
+    txn: &mut Transaction<'_>,
+    product_id: Uuid,
+    activity_id: Option<Uuid>,
+) -> MinilithResult<()> {
+    let Some(activity_id) = activity_id else {
+        return Ok(());
+    };
+    let Some(row) = sqlx::query("select kind::text as kind, group_id from products where id = $1")
+        .bind(product_id)
+        .fetch_optional(&mut txn.executor())
+        .await?
+    else {
+        return Ok(());
+    };
+    let kind: String = sqlx::Row::try_get(&row, "kind")?;
+    if kind != "normal" {
+        return Ok(());
+    }
+    let group_id: Uuid = sqlx::Row::try_get(&row, "group_id")?;
+    // Deterministic id so every sale for the activity lands in the same movement.
+    let transaction_id = Uuid::from_u128(
+        activity_id.as_u128() ^ 0x41_55_54_4f_53_41_4c_45_5f_5f_5f_5f_5f_5f_5f_5f,
+    );
+    sqlx::query(
+        "insert into stock_transactions (id, name, group_id, activity_id)
+        values ($1, $2::jsonb, $3, $4)
+        on conflict (id) do nothing",
+    )
+    .bind(transaction_id)
+    .bind(serde_json::json!({
+        "sv": "Automatisk försäljning",
+        "en": "Automatic sales",
+    }))
+    .bind(group_id)
+    .bind(activity_id)
+    .execute(&mut txn.executor())
+    .await?;
+    sqlx::query(
+        "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)
+        values (uuidv4(), $1, $2, 1::numeric, 'sales'::stock_record_kind)",
+    )
+    .bind(transaction_id)
+    .bind(product_id)
+    .execute(&mut txn.executor())
+    .await?;
+    Ok(())
+}
+
 /// # Returns
 ///
 /// Returns the id of the ticket, or `None` for an already processed callback.
@@ -991,7 +1043,7 @@ async fn pay_for_reservation(
             reservation.activity_id
         from product_reservations reservation
         where transaction_id = $1
-        for update of reservation",
+        for no key update of reservation",
         transaction_id
     )
     .fetch_optional(&mut txn.executor())
@@ -1031,6 +1083,7 @@ async fn pay_for_reservation(
     )
     .fetch_one(&mut txn.executor())
     .await?;
+    record_automatic_activity_sale(txn, row.product_id, row.activity_id).await?;
     // The base price is one of the add-ons, so it belongs to the purchase's add-on snapshot.
     sqlx::query!(
         r#"insert into purchased_product_addons

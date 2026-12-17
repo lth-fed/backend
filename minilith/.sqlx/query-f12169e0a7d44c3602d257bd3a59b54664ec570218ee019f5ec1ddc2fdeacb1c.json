@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update products set kind = 'ticket'::text::product_kind, sales_stock = 1 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f12169e0a7d44c3602d257bd3a59b54664ec570218ee019f5ec1ddc2fdeacb1c"
+}

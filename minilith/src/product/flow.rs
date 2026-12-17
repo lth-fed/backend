@@ -115,7 +115,7 @@ impl PurchaseFlow {
                 let row = sqlx::query!(
                     "select product_id, transaction_id
                     from product_reservations where user_id = $1
-                    for update",
+                    for no key update",
                     user_id,
                 )
                 .fetch_one(&mut txn.executor())
@@ -357,7 +357,7 @@ pub(super) async fn lock_user_purchase_flow(
         PurchaseFlowRow,
         "select product_id, reservation, release_queue, reservation_queue,
         lock_id, locked_at
-        from users_in_purchase_flow where user_id = $1 for update nowait",
+        from users_in_purchase_flow where user_id = $1 for no key update nowait",
         user_id
     )
     .fetch_optional(&mut db.executor())
@@ -391,7 +391,7 @@ pub(super) async fn wait_for_user_purchase_flow(
         PurchaseFlowRow,
         "select product_id, reservation, release_queue, reservation_queue,
         lock_id, locked_at
-        from users_in_purchase_flow where user_id = $1 for update",
+        from users_in_purchase_flow where user_id = $1 for no key update",
         user_id
     )
     .fetch_optional(&mut db.executor())
@@ -447,7 +447,7 @@ pub(super) async fn wait_for_user_purchase_flow_on_transaction_id(
         lock_id, locked_at
         from reservation
         inner join users_in_purchase_flow flow on flow.user_id = reservation.user_id
-        for update of flow",
+        for no key update of flow",
         transaction_id
     )
     .fetch_optional(&mut db.executor())

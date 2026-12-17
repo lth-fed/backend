@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into product_reservation_placement_tails (product_id, placement_tail)\n        values ($1, 1)\n        on conflict (product_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c07f732cf2a764364af696e2a5c0173068e9a3fae9a682f38c3c21d6ef347d13"
+}

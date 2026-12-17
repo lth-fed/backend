@@ -712,7 +712,7 @@ impl AdminRouter {
             from news_push_notifications link
             inner join push_notifications notification on notification.id = link.notification_id
             where link.news_id = $1
-            for update of notification"#,
+            for no key update of notification"#,
             id
         )
         .fetch_optional(&mut txn.executor())

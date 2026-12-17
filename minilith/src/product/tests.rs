@@ -94,6 +94,52 @@ async fn reservation_capacity_comes_from_product_stock(db: sqlx::PgPool) {
     assert_eq!(total, Some(1));
 }
 
+/// Inserting the purchase flow takes a `FOR KEY SHARE` lock on the product through the
+/// foreign key. Reserving the product's capacity has to be compatible with that lock,
+/// otherwise two concurrent queue entries deadlock while upgrading it.
+#[sqlx::test(fixtures("../fixtures/ticket_capacity.sql"))]
+async fn concurrent_purchase_flows_do_not_deadlock_reserving_capacity(db: sqlx::PgPool) {
+    let db = sqlx_tracing::Pool::from(db);
+    let ticket_kind = Uuid::parse_str("00000000-0000-0000-0000-000000000004").unwrap();
+    let mut first = db.begin().await.unwrap();
+    let mut second = db.begin().await.unwrap();
+    reserve_user_purchase_flow(
+        &mut first,
+        &["test:purchase-flow-1".to_owned()],
+        ticket_kind,
+        &[false],
+    )
+    .await
+    .unwrap();
+    reserve_user_purchase_flow(
+        &mut second,
+        &["test:purchase-flow-2".to_owned()],
+        ticket_kind,
+        &[false],
+    )
+    .await
+    .unwrap();
+
+    let (first_granted, second_granted) =
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let first = async {
+                let granted = reserve_ticket_capacity(&mut first, ticket_kind, 1, true).await;
+                first.rollback().await.unwrap();
+                granted
+            };
+            let second = async {
+                let granted = reserve_ticket_capacity(&mut second, ticket_kind, 1, true).await;
+                second.rollback().await.unwrap();
+                granted
+            };
+            tokio::join!(first, second)
+        })
+        .await
+        .expect("reserving capacity timed out");
+    assert_eq!(first_granted.unwrap(), 1);
+    assert_eq!(second_granted.unwrap(), 1);
+}
+
 #[sqlx::test(fixtures("../fixtures/ticket_capacity.sql"))]
 async fn concurrent_ticket_kinds_cannot_exceed_activity_capacity(db: sqlx::PgPool) {
     let db = sqlx_tracing::Pool::from(db);

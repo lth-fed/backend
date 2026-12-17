@@ -70,12 +70,33 @@ pub(super) async fn queue(
         let invited = is_invited_buyer(&mut txn.executor(), req.ticket_kind, user.get_id()).await?;
         let reserved = reserve_ticket_capacity(&mut txn, req.ticket_kind, 1, !invited).await?;
         if reserved == 0 {
-            return Err(MinilithEndpointError::bad_user_input(
-                "the tickets are sold out",
-                "",
-                "the tickets are sold out",
-                "product_id",
-            ));
+            // Sold out, but still worth waiting for: a live reservation may be cancelled or
+            // time out. Only reject the caller when neither the queue kind nor the kind they
+            // wanted has stock or reservations left (the same rule the cleanup pass uses).
+            let can_be_freed = sqlx::query_scalar!(
+                r#"select (
+                    exists (
+                        select 1 from products kind
+                        where kind.id = any($1)
+                        and coalesce(kind.sales_stock, 0) > 0
+                    )
+                    or exists (
+                        select 1 from product_reservations reservation
+                        where reservation.product_id = any($1)
+                    )
+                ) as "can_be_freed!""#,
+                &[queue_kind, req.ticket_kind]
+            )
+            .fetch_one(&mut txn.executor())
+            .await?;
+            if !can_be_freed {
+                return Err(MinilithEndpointError::bad_user_input(
+                    "the tickets are sold out",
+                    "",
+                    "the tickets are sold out",
+                    "product_id",
+                ));
+            }
         }
         if row.count == 0 && reserved == 1 {
             // give reservation
@@ -154,16 +175,18 @@ pub(super) async fn queue(
             1,
             "failed to enter reservation queue",
         )?;
-        // We took a unit above but are queuing behind others, so give it back: the promotion
-        // pass hands it to the head of the queue instead.
-        sqlx::query!(
-            "update products
-            set sales_stock = sales_stock + 1
-            where id = $1 and sales_stock is not null",
-            req.ticket_kind
-        )
-        .execute(&mut txn.executor())
-        .await?;
+        if reserved == 1 {
+            // We took a unit above but are queuing behind others, so give it back: the promotion
+            // pass hands it to the head of the queue instead.
+            sqlx::query!(
+                "update products
+                set sales_stock = sales_stock + 1
+                where id = $1 and sales_stock is not null",
+                req.ticket_kind
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
         set_user_purchase_flow_reservation_queue(&mut txn, user.get_id()).await?;
         txn.commit().await?;
         Ok(PurchaseStatus::ReservationQueued)

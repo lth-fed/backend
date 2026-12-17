@@ -15,7 +15,8 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::models::{BoughtAddon, PurchaseProvider};
-use super::{ensure_affected_rows, purchase};
+use super::{
+    purchase::record_automatic_activity_sale,ensure_affected_rows, purchase};
 use crate::{
     ContextWrapper, DbInternationalizedString as DIS, MinilithEndpointError, MinilithResult,
     transactions,
@@ -431,7 +432,7 @@ pub(super) async fn complete(
         "select id, product_id, product_price, activity_id
         from physical_sale_items
         where transaction_id = $1
-        for update",
+        for no key update",
         transaction_id,
     )
     .fetch_all(&mut txn.executor())
@@ -515,6 +516,7 @@ pub(super) async fn complete(
         )
         .execute(&mut txn.executor())
         .await?;
+        record_automatic_activity_sale(txn, item.product_id, item.activity_id).await?;
         // HACK: see `pay_for_reservation` — a ticket needs its QR (a use) as soon as it is bought,
         // or the buyer has no `last_use_id` to show.
         sqlx::query!(
@@ -555,7 +557,7 @@ pub(super) async fn cancel(
     let items = sqlx::query!(
         "select product_id from physical_sale_items
         where transaction_id = $1
-        for update",
+        for no key update",
         transaction_id,
     )
     .fetch_all(&mut txn.executor())

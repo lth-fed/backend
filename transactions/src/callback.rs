@@ -47,6 +47,10 @@ pub async fn send_callbacks(ctx: &Context, events: impl Iterator<Item = Callback
         // with multiple sets of 3K connections. Minilith polls every 5 seconds, but for normal
         // usage it's nicer with push so we keep this, just trying once & being fine with failure on
         // high load scenarios.
+        // The permit bounds how many connections a callback burst opens to this client.
+        let Ok(_permit) = ctx.callback_permits.acquire().await else {
+            continue;
+        };
         match ctx
             .client
             .post(&endpoint)

@@ -340,9 +340,40 @@ async fn sales_target(ctx: &ContextWrapper, group_id: Uuid) -> color_eyre::Resul
     Ok((row.id, row.group_id))
 }
 
+/// Bookkeeping/product tags the admin UI can allocate prices to. Seeded once per group.
+const PRODUCT_TAGS: &[(&str, &str)] = &[
+    ("Öl", "Beer"),
+    ("Vin", "Wine"),
+    ("Annan alkoholhaltig dryck", "Other alcoholic drink"),
+    ("Sprit", "Spirits"),
+    ("Alkoholfritt", "Non-alcoholic"),
+    ("Mat", "Food"),
+];
+
+async fn seed_product_tags(ctx: &ContextWrapper, group_id: Uuid) -> color_eyre::Result<()> {
+    for (sv, en) in PRODUCT_TAGS {
+        let name = serde_json::json!({ "sv": sv, "en": en });
+        sqlx::query(
+            "insert into product_tags (id, group_id, hidden, name)
+             select uuidv4(), $1, false, $2::jsonb
+             where not exists (
+                 select 1 from product_tags tag
+                 where tag.group_id = $1 and tag.name = $2::jsonb
+             )",
+        )
+        .bind(group_id)
+        .bind(&name)
+        .execute(&ctx.db)
+        .await
+        .wrap_err_with(|| format!("seed product tag {sv}"))?;
+    }
+    Ok(())
+}
+
 /// Products need a bookkeeping tag owned by their group; create the default
 /// "Ticket" tag once per guild and return it.
 async fn bookkeeping_tag(ctx: &ContextWrapper, group_id: Uuid) -> color_eyre::Result<Uuid> {
+    seed_product_tags(ctx, group_id).await?;
     sqlx::query!(
         "insert into product_tags (id, group_id, hidden, name)
          select uuidv4(), $1, false, '{\"en\": \"Ticket\"}'::jsonb

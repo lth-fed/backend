@@ -24,7 +24,7 @@ serde_json.workspace = true
 sqlx.workspace = true
 sumup = { version = "0.7.0", default-features = false, features = ["jiff", "reqwest-rustls-tls"] }
 time.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 tracing.workspace = true
 typst.workspace = true
 typst-kit.workspace = true

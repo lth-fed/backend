@@ -1144,7 +1144,7 @@ impl AppRouter {
             from purchases purchase
             inner join products product on product.id = purchase.product_id
             where purchase.id = $1
-            for update of purchase"#,
+            for no key update of purchase"#,
             id,
         )
         .fetch_optional(&mut txn.executor())
@@ -1236,7 +1236,7 @@ impl AppRouter {
         let mut txn = self.db.begin().await?;
         // Serialize with `POST /purchases/{id}/use` (which locks the same row) so a
         // use that commits concurrently cannot slip past the "unused" check below.
-        sqlx::query_scalar!("select id from purchases where id = $1 for update", id)
+        sqlx::query_scalar!("select id from purchases where id = $1 for no key update", id)
             .fetch_optional(&mut txn.executor())
             .await?
             .wrap_err_not_found()?;

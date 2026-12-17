@@ -1,5 +1,6 @@
 use std::ops::Deref;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use base64::Engine as _;
 use bin_common::{DebugConfig, PgPool, setup_db};
@@ -17,6 +18,10 @@ use uuid::Uuid;
 
 use crate::receipt::OurWonderfulTypstWorldBase;
 use crate::{Provider, sumup, swish};
+
+/// Most callback requests sent to one client at once, and therefore the most connections
+/// `transactions` opens to it.
+const CALLBACK_CONNECTIONS: usize = 128;
 
 #[derive(Debug)]
 pub(crate) struct CancelTransactionData {
@@ -138,6 +143,9 @@ pub struct Context {
 
     // our api to those using us
     pub client: reqwest::Client,
+    /// Caps the connections a callback burst opens to one client's endpoint. Minilith keeps
+    /// a file descriptor per keep-alive connection, so an unbounded burst exhausts its limit.
+    pub callback_permits: Arc<tokio::sync::Semaphore>,
     pub jwks: JwkSet,
     pub signing_key: EncodingKey,
 
@@ -202,6 +210,7 @@ impl Context {
             sumup_clients: ClientStore::default(),
 
             client,
+            callback_permits: Arc::new(tokio::sync::Semaphore::new(CALLBACK_CONNECTIONS)),
             jwks,
             signing_key: encoding_key,
 

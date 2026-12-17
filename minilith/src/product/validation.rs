@@ -248,7 +248,7 @@ pub(super) async fn validate(
     // Serialize with resale listing/purchase and transfer so a ticket cannot be sold after it has
     // been scanned for entry.
     let resale_transaction_id = sqlx::query_scalar!(
-        "select resale_transaction_id from purchases where id = $1 for update",
+        "select resale_transaction_id from purchases where id = $1 for no key update",
         row.purchase_id
     )
     .fetch_one(&mut txn.executor())

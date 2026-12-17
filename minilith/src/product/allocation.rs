@@ -173,7 +173,11 @@ pub(super) async fn reserve_ticket_capacity(
             from products kind
             cross join promised
             where kind.id = $1 and kind.sales_stock is not null
-            for update of kind
+            -- FOR NO KEY UPDATE, not FOR UPDATE: the referencing foreign keys on the
+            -- flow and queue tables take FOR KEY SHARE on this row, which FOR UPDATE
+            -- blocks; two transactions that both inserted their flow row would deadlock
+            -- while upgrading.
+            for no key update of kind
         ), updated as (
             update products
             set sales_stock = sales_stock - capacity.granted
@@ -229,7 +233,7 @@ pub(super) async fn remove_reservation(db: &PgPool) -> MinilithResult<ControlFlo
         and flow.reservation = flow.user_id
         order by flow.user_id
         limit 1
-        for update of flow skip locked",
+        for no key update of flow skip locked",
     )
     .fetch_optional(&mut txn.executor())
     .await?;
@@ -360,7 +364,7 @@ pub(super) async fn give_reservations(
         and (queuer.product_id = $1 or queuer.original_product_id = $1)
         order by queuer.placement asc, flow.user_id
         limit $2
-        for update of flow skip locked"#,
+        for no key update of flow skip locked"#,
         ticket_kind,
         i64::from(fetch_n)
     )
@@ -475,7 +479,7 @@ pub(super) async fn remove_queuers_when_sold_out(db: &mut Transaction<'_>) -> Mi
             where reservation.product_id = wanted.id
         )
         order by flow.user_id
-        for update of flow skip locked"#
+        for no key update of flow skip locked"#
     )
     .fetch_all(&mut db.executor())
     .await?;

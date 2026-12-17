@@ -153,6 +153,7 @@ pub async fn create(admin: &AdminClient, request: &ScenarioRequest<'_>) -> Resul
                 product_id,
                 &PutProduct {
                     kind: "ticket",
+                    group_id,
                     sales_target_id,
                     image_id: None,
                     name: product_name(&label),

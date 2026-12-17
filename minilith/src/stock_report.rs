@@ -170,7 +170,7 @@ pub(crate) async fn generate_stock_report(
         let signed = match row.kind.as_str() {
             // Everything that removes stock from the group: handed to an activity, sold, or
             // returned to the supplier.
-            "take-out" | "sales" | "refund" => -row.amount,
+            "take-out" | "sales" | "refund" | "balance" => -row.amount,
             _ => row.amount,
         };
         entry.0 += signed;

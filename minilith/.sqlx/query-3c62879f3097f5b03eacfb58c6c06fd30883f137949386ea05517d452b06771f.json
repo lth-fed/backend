@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select resale_transaction_id from purchases where id = $1 for no key update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "resale_transaction_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3c62879f3097f5b03eacfb58c6c06fd30883f137949386ea05517d452b06771f"
+}
