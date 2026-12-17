@@ -3674,6 +3674,19 @@ impl Router {
         .execute(&mut txn.executor())
         .await?;
 
+        if !matches!(body.kind, AdminProductKind::Ticket) {
+            // Only tickets have a release moment. Any other kind whose sales start has passed is
+            // on sale immediately instead of waiting for the next release sweep (and a future
+            // sales start waits for it).
+            sqlx::query(
+                "update products set tickets_been_released = $2 where id = $1 and kind <> 'ticket'",
+            )
+            .bind(id)
+            .bind(body.sales_start <= OffsetDateTime::now_utc())
+            .execute(&mut txn.executor())
+            .await?;
+        }
+
         // Prices live on the product's base-price add-on.
         let bookkeeping_prices: Vec<PgMoney> = body
             .bookkeeping_prices
@@ -3767,10 +3780,10 @@ impl Router {
         Ok(())
     }
 
-    /// Deletes a product that has no buyers and has never been released.
+    /// Deletes a product that has no buyers. A ticket must not have been released yet.
     #[oai(path = "/products/:id", method = "delete")]
     async fn delete_product(&self, user: User, Path(id): Path<Uuid>) -> MinilithResult<()> {
-        check_ticket_kind_adminship(&self.db, user.get_id(), id).await?;
+        check_product_adminship(&self.db, user.get_id(), id).await?;
         let mut txn = self.db.begin().await?;
         let product = sqlx::query!(
             r#"select
@@ -3813,7 +3826,9 @@ impl Router {
                 "",
             ));
         }
-        if product.sales_start <= OffsetDateTime::now_utc() + time::Duration::minutes(20) {
+        if product.kind == AdminProductKind::Ticket.as_str()
+            && product.sales_start <= OffsetDateTime::now_utc() + time::Duration::minutes(20)
+        {
             return Err(MinilithEndpointError::bad_frontend_code(
                 "cannot delete a product less than twenty minutes before release",
                 "",

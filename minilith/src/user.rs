@@ -122,6 +122,33 @@ fn normalize_dietary_preferences(preferences: &str) -> MinilithResult<String> {
     Ok(lines.join("\n"))
 }
 
+/// The user's starred songs, identified by the apps' own opaque ids (e.g. one per songbook).
+#[derive(Debug, Object)]
+struct SongbookFavorites {
+    favorites: Vec<String>,
+}
+
+const MAX_SONGBOOK_FAVORITES: usize = 2000;
+const MAX_SONGBOOK_FAVORITE_ID_CHARS: usize = 200;
+
+/// Rejects pathological input and deduplicates (sorted, so the stored set has one canonical order).
+fn normalize_songbook_favorites(favorites: &[String]) -> MinilithResult<Vec<String>> {
+    if favorites.len() > MAX_SONGBOOK_FAVORITES
+        || favorites
+            .iter()
+            .any(|id| id.is_empty() || id.chars().count() > MAX_SONGBOOK_FAVORITE_ID_CHARS)
+    {
+        return Err(MinilithEndpointError::bad_frontend_code(
+            "invalid songbook favorites: too many favorites or an empty or too long id",
+            "favorites",
+        ));
+    }
+    let mut favorites = favorites.to_vec();
+    favorites.sort_unstable();
+    favorites.dedup();
+    Ok(favorites)
+}
+
 /// Reads the encrypted preferences. Values saved by the first version of this field were a
 /// JSON array; accept those too so an app upgrade does not lose them.
 fn decrypt_dietary_preferences(ctx: &ContextWrapper, encrypted: Vec<u8>) -> MinilithResult<String> {
@@ -384,6 +411,58 @@ impl AppRouter {
         )
         .execute(&self.db)
         .await?;
+        Ok(())
+    }
+
+    /// All of the user's starred songs, across every songbook. The ids are opaque to us: the apps
+    /// choose them and we only store the set.
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB.
+    #[oai(path = "/songbook-favorites", method = "get")]
+    async fn songbook_favorites(&self, user: User) -> MinilithResult<Json<SongbookFavorites>> {
+        let favorites = sqlx::query_scalar!(
+            "select song_id from songbook_favorites where user_id = $1 order by song_id",
+            user.get_id(),
+        )
+        .fetch_all(&self.db)
+        .await?;
+        Ok(Json(SongbookFavorites { favorites }))
+    }
+
+    /// Replaces the user's starred songs with the given complete list (a dump of all favorites).
+    /// Duplicates are ignored; the stored set is returned by `GET /v1/songbook-favorites`.
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB. BAD (`favorites`) for more than 2000 favorites or an empty or over-long id.
+    #[oai(path = "/songbook-favorites", method = "put")]
+    async fn put_songbook_favorites(
+        &self,
+        user: User,
+        Json(body): Json<SongbookFavorites>,
+    ) -> MinilithResult<()> {
+        let favorites = normalize_songbook_favorites(&body.favorites)?;
+        let mut txn = self.db.begin().await?;
+        sqlx::query!(
+            "delete from songbook_favorites where user_id = $1",
+            user.get_id(),
+        )
+        .execute(&mut txn.executor())
+        .await?;
+        if !favorites.is_empty() {
+            sqlx::query!(
+                "insert into songbook_favorites (user_id, song_id)
+                select $1, unnest($2::text[])
+                on conflict (user_id, song_id) do nothing",
+                user.get_id(),
+                &favorites,
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
+        txn.commit().await?;
         Ok(())
     }
 }
