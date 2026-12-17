@@ -10,6 +10,7 @@ pub struct Stats {
     pub reserved: AtomicUsize,
     pub purchased: AtomicUsize,
     pub sold_out: AtomicUsize,
+    pub cancelled: AtomicUsize,
     pub errors: AtomicUsize,
     pub finished: AtomicUsize,
 }
@@ -17,11 +18,12 @@ pub struct Stats {
 impl Stats {
     pub fn summary(&self, total: usize) -> String {
         format!(
-            "clients={total} auth={} release-queued={} reservation-queued={} reserved={} purchased={} sold-out={} errors={} finished={}",
+            "clients={total} auth={} release-queued={} reservation-queued={} reserved={} cancelled={} purchased={} sold-out={} errors={} finished={}",
             self.authenticated.load(Ordering::Relaxed),
             self.release_queued.load(Ordering::Relaxed),
             self.reservation_queued.load(Ordering::Relaxed),
             self.reserved.load(Ordering::Relaxed),
+            self.cancelled.load(Ordering::Relaxed),
             self.purchased.load(Ordering::Relaxed),
             self.sold_out.load(Ordering::Relaxed),
             self.errors.load(Ordering::Relaxed),

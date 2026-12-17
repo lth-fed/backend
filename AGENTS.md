@@ -16,6 +16,23 @@ shared libraries:
 | `fed-auth-verifier` | JWT/JWKS verification, `User` extractor, shared transaction callbacks. | — |
 | `loadtesting` | Standalone load-test binary. | — |
 
+`loadtesting/` drives the **current** API only: `/v1` app endpoints
+(`PUT /v1/products/{id}/queue`, `GET`/`DELETE /v1/queue`,
+`POST /v1/products/{id}/purchase`) plus `/v0/admin/*` for setup. A run needs
+`--admin-token` (a bearer token of a user that directly administers
+`--group-path`, which must have a sales target), `DATABASE_URL` (bulk
+memberships + post-run invariant checks) and creates a throwaway group
+`<group>.loadtest_<hex>`, a hidden activity, and `1 + --kinds` `ticket` products
+with one shared `sales_start` (the activity's base ticket is converted from
+`activity_visibility`, which is what puts it into the release group). Image
+uploads go through `/v0/admin/upload-image` + the S3 POST policy, so no S3
+credentials are needed. `--cancel-percent` of clients give their reservation back
+with `DELETE /v1/queue`. The runtime release loop claims due groups at `xx:58`,
+so the tool rounds `sales_start` up to that tick. Modules: `admin.rs` (admin
+client), `api.rs` (app client), `scenario.rs` (setup + memberships), `verify.rs`
+(per product `sales_stock + reservations + purchases == initial stock`).
+
+
 Everything is HTTP over `poem` + `poem-openapi` (OpenAPI docs + Swagger UI at
 `/v0/docs`, spec at `/v0/spec.json`). Postgres via `sqlx`. Observability via
 OpenTelemetry into the collector/Prometheus/Loki/Tempo/Grafana stack.

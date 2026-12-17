@@ -8,7 +8,7 @@ use super::{
         reserve_user_purchase_flow, set_user_purchase_flow_release_queue,
         set_user_purchase_flow_reservation_queue,
     },
-    release::{release_group, remove_expired_release_queuers},
+    release::{release_group, remove_expired_release_queuers, update_misplaced_queuer},
     transfer::record_transfer,
 };
 use crate::MinilithResult;
@@ -203,6 +203,131 @@ async fn release_moves_every_flow_and_removes_release_rows(db: sqlx::PgPool) {
     assert_eq!(release_count, Some(0));
     assert_eq!(reservations, Some(2));
     assert_eq!(reservation_flows, Some(2));
+}
+
+/// A release that dies after claiming its group leaves release queuers behind
+/// but never writes the base ticket's placement tail. The recovery pass has to
+/// create it, or the group never gets a reservation queue.
+#[sqlx::test(fixtures("../fixtures/ticket_capacity.sql"))]
+async fn misplaced_queuer_recovers_without_a_placement_tail(db: sqlx::PgPool) {
+    let db = sqlx_tracing::Pool::from(db);
+    let base_ticket = Uuid::parse_str("00000000-0000-0000-0000-000000000008").unwrap();
+    let extra_kind = Uuid::parse_str("00000000-0000-0000-0000-000000000004").unwrap();
+    sqlx::query!(
+        "update products set tickets_been_released = true where id = any($1)",
+        &[base_ticket, extra_kind]
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    start_release_flow(&db, "test:purchase-flow-1", extra_kind)
+        .await
+        .unwrap();
+
+    let mut txn = db.begin().await.unwrap();
+    update_misplaced_queuer("test:purchase-flow-1", extra_kind, &mut txn)
+        .await
+        .unwrap();
+    txn.commit().await.unwrap();
+
+    let placement = sqlx::query_scalar!(
+        "select placement from product_reservation_queuers
+            where user_id = $1 and product_id = $2 and original_product_id = $3",
+        "test:purchase-flow-1",
+        base_ticket,
+        extra_kind
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let tail = sqlx::query_scalar!(
+        "select placement_tail from product_reservation_placement_tails where product_id = $1",
+        base_ticket
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(placement, 1);
+    assert_eq!(tail, 2);
+}
+
+/// The extra kind is sold out, so its queuers are pushed down into the base
+/// ticket's draw and can win its units. Their release-queuer rows are deleted by
+/// the push-down, which the reservation bookkeeping has to account for.
+#[sqlx::test(fixtures("../fixtures/ticket_capacity.sql"))]
+async fn push_down_into_the_base_ticket_keeps_the_bookkeeping_consistent(db: sqlx::PgPool) {
+    let db = sqlx_tracing::Pool::from(db);
+    let base_ticket = Uuid::parse_str("00000000-0000-0000-0000-000000000008").unwrap();
+    let extra_kind = Uuid::parse_str("00000000-0000-0000-0000-000000000004").unwrap();
+    sqlx::query!(
+        "update products set kind = 'ticket'::text::product_kind, sales_stock = 1 where id = $1",
+        base_ticket
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "update products set sales_stock = 0 where id = $1",
+        extra_kind
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    start_release_flow(&db, "test:purchase-flow-1", extra_kind)
+        .await
+        .unwrap();
+    start_release_flow(&db, "test:purchase-flow-2", extra_kind)
+        .await
+        .unwrap();
+
+    let txn = db.begin().await.unwrap();
+    release_group(None, txn, base_ticket, vec![base_ticket, extra_kind])
+        .await
+        .unwrap();
+
+    let base_reservations = sqlx::query_scalar!(
+        "select count(*) from product_reservations where product_id = $1",
+        base_ticket
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let extra_reservations = sqlx::query_scalar!(
+        "select count(*) from product_reservations where product_id = $1",
+        extra_kind
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let queued = sqlx::query_scalar!(
+        "select count(*) from product_reservation_queuers
+            where product_id = $1 and original_product_id = $2",
+        base_ticket,
+        extra_kind
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let release_queuers = sqlx::query_scalar!(
+        "select count(*) from product_release_queuers where product_id = any($1)",
+        &[base_ticket, extra_kind]
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let tails = sqlx::query_scalar!(
+        "select count(*) from product_reservation_placement_tails where product_id = $1",
+        base_ticket
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    // One unit went to a fallen-through user, the other one queued for the extra kind.
+    assert_eq!(base_reservations, Some(1));
+    assert_eq!(extra_reservations, Some(0));
+    assert_eq!(queued, Some(1));
+    assert_eq!(release_queuers, Some(0));
+    assert_eq!(tails, Some(1));
 }
 
 #[sqlx::test(fixtures("../fixtures/ticket_capacity.sql"))]

@@ -5,8 +5,8 @@ use sqlx::types::time::OffsetDateTime;
 use super::{
     access::ensure_user_may_purchase_ticket,
     allocation::{
-        give_reservations, is_invited_buyer, new_timeout_interval, queue_base,
-        reserve_ticket_capacity,
+        ensure_placement_tail, give_reservations, is_invited_buyer, new_timeout_interval,
+        queue_base, reserve_ticket_capacity,
     },
     ensure_affected_rows,
     flow::{
@@ -164,6 +164,8 @@ pub(super) async fn queue(
             "failed to move the purchase flow to the base ticket queue",
         )?;
         let wanted = (queue_kind != req.ticket_kind).then_some(req.ticket_kind);
+        // A release that died after claiming the group left no tail behind.
+        ensure_placement_tail(&mut txn, queue_kind).await?;
         let affected = sqlx::query!(
             "with placement as (
                     update product_reservation_placement_tails

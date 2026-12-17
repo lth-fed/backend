@@ -117,5 +117,9 @@ unwrap_used = "deny"
 debug = 0
 incremental = true
 
-[profile.dev.package."*"]
-debug = false
+[profile.dev.package.sqlx-macros]
+opt-level = 3
+[profile.dev.package.sqlx-macros-core]
+opt-level = 3
+[profile.dev.build-override]
+opt-level = 3

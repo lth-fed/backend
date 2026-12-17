@@ -1,5 +1,8 @@
 use std::sync::Arc;
-use std::{collections::HashMap, ops::ControlFlow};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::ControlFlow,
+};
 
 use bin_common::{PgPool, Transaction};
 use rand::{rng, seq::SliceRandom as _};
@@ -8,9 +11,9 @@ use uuid::Uuid;
 
 use super::{
     allocation::{
-        give_reservations_in_new_transaction, guaranteed_invitees, new_timeout_interval,
-        public_capacity, queue_base, remove_queuers_when_sold_out, remove_reservation,
-        reserve_ticket_capacity,
+        ensure_placement_tail, give_reservations_in_new_transaction, guaranteed_invitees,
+        new_timeout_interval, public_capacity, queue_base, remove_queuers_when_sold_out,
+        remove_reservation, reserve_ticket_capacity,
     },
     ensure_affected_rows,
     flow::{PurchaseFlow, unlist_users_purchase_flow, wait_for_user_purchase_flow},
@@ -192,10 +195,13 @@ async fn draw(
     Ok((queuers, leftovers))
 }
 
+/// `already_dequeued` holds the users the push-down already removed from
+/// `product_release_queuers`.
 async fn insert_reservations(
     db: &mut Transaction<'_>,
     kind: Uuid,
     reserved: &[String],
+    already_dequeued: &HashSet<String>,
 ) -> MinilithResult<()> {
     if reserved.is_empty() {
         return Ok(());
@@ -241,9 +247,15 @@ async fn insert_reservations(
     )
     .execute(&mut db.executor())
     .await?;
+    // The fallen-through users lost their queuer row in the push-down, so only
+    // the users that were still queued for `kind` can lose one here.
+    let expected = reserved
+        .iter()
+        .filter(|user| !already_dequeued.contains(user.as_str()))
+        .count();
     ensure_affected_rows(
         affected.rows_affected(),
-        reserved.len(),
+        expected,
         "failed to remove reserved release queuers",
     )?;
     Ok(())
@@ -367,8 +379,11 @@ pub(super) async fn release_group(
         extras.push((*kind, reserved));
     }
 
-    if !fallback.is_empty() {
-        let fallen: Vec<String> = fallback.keys().cloned().collect();
+    // The push-down below removes these users' `product_release_queuers` rows, so the
+    // reservation bookkeeping must not expect one for them anymore.
+    let fallen: Vec<String> = fallback.keys().cloned().collect();
+    let already_dequeued: HashSet<String> = fallen.iter().cloned().collect();
+    if !fallen.is_empty() {
         // The flow has to point at the base ticket before any of its child rows are written,
         // because the flow → queue foreign keys are immediate.
         let affected = sqlx::query!(
@@ -425,10 +440,12 @@ pub(super) async fn release_group(
         .collect();
     let base_queue: Vec<String> = queued.iter().map(|(user, _, _)| user.clone()).collect();
 
+    // Nobody queued for a non-base kind was pushed down (they are the reserved ones).
+    let no_one_dequeued = HashSet::new();
     for (kind, reserved) in &extras {
-        insert_reservations(&mut db, *kind, reserved).await?;
+        insert_reservations(&mut db, *kind, reserved, &no_one_dequeued).await?;
     }
-    insert_reservations(&mut db, base_ticket, &base_reservations).await?;
+    insert_reservations(&mut db, base_ticket, &base_reservations, &already_dequeued).await?;
 
     enqueue(&mut db, base_ticket, &queued).await?;
     if !base_queue.is_empty() {
@@ -452,9 +469,13 @@ pub(super) async fn release_group(
         )
         .execute(&mut db.executor())
         .await?;
+        let expected = base_queue
+            .iter()
+            .filter(|user| !already_dequeued.contains(user.as_str()))
+            .count();
         ensure_affected_rows(
             affected.rows_affected(),
-            base_queue.len(),
+            expected,
             "failed to remove the queued release queuers",
         )?;
     }
@@ -711,6 +732,8 @@ pub(super) async fn update_misplaced_queuer(
         1,
         "failed to move misplaced user's purchase flow",
     )?;
+    // The release this user is left over from never wrote the tail.
+    ensure_placement_tail(db, queue_kind).await?;
     let affected = sqlx::query!(
         "with placement as (
             update product_reservation_placement_tails

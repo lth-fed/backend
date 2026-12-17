@@ -30,6 +30,24 @@ pub(super) fn new_timeout_interval() -> PgInterval {
     }
 }
 
+/// The base ticket's placement tail is "the next placement to hand out". A
+/// release writes it last, so a release that dies after claiming its group
+/// leaves none behind; whoever appends to the reservation queue creates it.
+pub(super) async fn ensure_placement_tail(
+    db: &mut Transaction<'_>,
+    product_id: Uuid,
+) -> MinilithResult<()> {
+    sqlx::query!(
+        "insert into product_reservation_placement_tails (product_id, placement_tail)
+        values ($1, 1)
+        on conflict (product_id) do nothing",
+        product_id
+    )
+    .execute(&mut db.executor())
+    .await?;
+    Ok(())
+}
+
 /// Guaranteed invitees whose copy is not taken yet: they have neither a purchase nor a live
 /// reservation, so their unit still has to be held back from public sales.
 pub(super) async fn unreserved_invites(
