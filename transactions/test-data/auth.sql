@@ -24,6 +24,10 @@ values
     0.0,
     '3'::money,
     '3'::money,
+    'lol leak no',
+    'M8HCYDCD',
+    0.0149,
+    0.0149,
     'E-sektionen inom TLTH',
     'informationschef@esek.se',
     'Edekvata, plan B i E-huset, LTH
