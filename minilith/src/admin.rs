@@ -2698,6 +2698,45 @@ impl Router {
         Ok(())
     }
 
+    /// Deletes a stock movement that has no product records.
+    ///
+    /// # Errors
+    ///
+    /// AUTH, DB, NOT FOUND.
+    #[oai(path = "/stock-transactions/:id", method = "delete")]
+    async fn delete_stock_transaction(
+        &self,
+        user: User,
+        Path(id): Path<Uuid>,
+    ) -> MinilithResult<()> {
+        let mut txn = self.db.begin().await?;
+        let existing = sqlx::query!(
+            "select group_id from stock_transactions where id = $1 for update",
+            id,
+        )
+        .fetch_optional(&mut txn.executor())
+        .await?
+        .wrap_err_not_found()?;
+        check_direct_adminship(&self.db, user.get_id(), existing.group_id).await?;
+        let has_records = sqlx::query_scalar!(
+            r#"select exists (select 1 from stock_transaction_records where transaction_id = $1) as "exists!""#,
+            id,
+        )
+        .fetch_one(&mut txn.executor())
+        .await?;
+        if has_records {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "stock movement still has product records",
+                "id",
+            ));
+        }
+        sqlx::query!("delete from stock_transactions where id = $1", id)
+            .execute(&mut txn.executor())
+            .await?;
+        txn.commit().await?;
+        Ok(())
+    }
+
     /// Toggles stock tracking for a group.
     ///
     /// # Errors
