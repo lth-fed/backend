@@ -4,7 +4,7 @@ values ('10000000-0000-0000-0000-000000000001', 0, 'https://example.com/logo.png
 insert into users (id, name, language) values
     ('eligible', ''::bytea, ''::bytea),
     ('muted', ''::bytea, ''::bytea),
-    ('private-member', ''::bytea, ''::bytea),
+    ('leaf-member', ''::bytea, ''::bytea),
     ('no-settings', ''::bytea, ''::bytea),
     ('owner-muted', ''::bytea, ''::bytea),
     ('owner-overridden', ''::bytea, ''::bytea);
@@ -13,12 +13,12 @@ insert into groups (id, path, name, description, logo_id) values
     ('20000000-0000-0000-0000-000000000001', 'tlth', '{}'::jsonb, '{}'::jsonb, '10000000-0000-0000-0000-000000000001'),
     ('20000000-0000-0000-0000-000000000002', 'tlth.e', '{}'::jsonb, '{}'::jsonb, '10000000-0000-0000-0000-000000000001'),
     ('20000000-0000-0000-0000-000000000003', 'tlth.e.open', '{}'::jsonb, '{}'::jsonb, '10000000-0000-0000-0000-000000000001'),
-    ('20000000-0000-0000-0000-000000000004', 'tlth.e.private', '{}'::jsonb, '{}'::jsonb, '10000000-0000-0000-0000-000000000001');
+    ('20000000-0000-0000-0000-000000000004', 'tlth.e.leaf', '{}'::jsonb, '{}'::jsonb, '10000000-0000-0000-0000-000000000001');
 
 insert into group_memberships (user_id, group_id) values
     ('eligible', '20000000-0000-0000-0000-000000000003'),
     ('muted', '20000000-0000-0000-0000-000000000003'),
-    ('private-member', '20000000-0000-0000-0000-000000000004'),
+    ('leaf-member', '20000000-0000-0000-0000-000000000004'),
     ('no-settings', '20000000-0000-0000-0000-000000000003');
 
 
@@ -93,7 +93,7 @@ insert into push_notifications (id, kind, sender, title, content, send_at, sent)
     ('30000000-0000-0000-0000-000000000001', 'news', '{"en":"Group"}', '{"en":"Recent"}', '{"en":"Visible"}', now() - interval '1 day', true),
     ('30000000-0000-0000-0000-000000000002', 'news', '{"en":"Group"}', '{"en":"Scheduled"}', '{"en":"Hidden"}', now() + interval '1 day', false),
     ('30000000-0000-0000-0000-000000000003', 'news', '{"en":"Group"}', '{"en":"Old"}', '{"en":"Hidden"}', now() - interval '7 months', true),
-    ('30000000-0000-0000-0000-000000000004', 'news', '{"en":"Group"}', '{"en":"Private"}', '{"en":"Direct members"}', now() - interval '1 hour', true),
+    ('30000000-0000-0000-0000-000000000004', 'news', '{"en":"Group"}', '{"en":"Leaf"}', '{"en":"Leaf members"}', now() - interval '1 hour', true),
     ('30000000-0000-0000-0000-000000000005', 'activity', '{"en":"Activity"}', '{"en":"Owners"}', '{"en":"Ticket holders"}', now() - interval '30 minutes', true),
     ('30000000-0000-0000-0000-000000000006', 'activity', '{"en":"Activity"}', '{"en":"Buyers"}', '{"en":"Eligible buyers"}', now() + interval '1 hour', false);
 
@@ -101,7 +101,7 @@ insert into news (id, target_group_id, title, content, published_at) values
     ('40000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', '{"en":"Recent"}', '{"en":"Visible"}', now() - interval '1 day'),
     ('40000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', '{"en":"Scheduled"}', '{"en":"Hidden"}', now() + interval '1 day'),
     ('40000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000002', '{"en":"Old"}', '{"en":"Hidden"}', now() - interval '7 months'),
-    ('40000000-0000-0000-0000-000000000004', '20000000-0000-0000-0000-000000000004', '{"en":"Private"}', '{"en":"Direct members"}', now() - interval '1 hour');
+    ('40000000-0000-0000-0000-000000000004', '20000000-0000-0000-0000-000000000004', '{"en":"Leaf"}', '{"en":"Leaf members"}', now() - interval '1 hour');
 
 insert into news_push_notifications (id, news_id, notification_id) values
     ('40000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001'),

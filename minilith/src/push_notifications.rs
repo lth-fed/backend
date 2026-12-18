@@ -753,7 +753,7 @@ mod tests {
         let expected: BTreeMap<String, bool> = [
             ("eligible", true),
             ("no-settings", true),
-            ("private-member", true),
+            ("leaf-member", true),
             // the bell, off
             ("muted", false),
             // every tag the activity carries is opted out
@@ -861,9 +861,10 @@ mod tests {
             .unwrap();
         assert!(find(&db, user, EVERYONE).await.read);
 
-        // A notification the user isn't eligible for can't be given state.
+        // A notification the user isn't eligible for can't be given state: `owner-muted` bought a
+        // ticket but is not a member of any group that can see the activity.
         assert!(
-            !set_notification_state(&db, "private-member", id(EVERYONE), Some(true), None)
+            !set_notification_state(&db, "owner-muted", id(EVERYONE), Some(true), None)
                 .await
                 .unwrap()
         );

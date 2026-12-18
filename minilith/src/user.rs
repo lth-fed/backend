@@ -493,7 +493,7 @@ mod tests {
             vec![Uuid::parse_str("30000000-0000-0000-0000-000000000001").unwrap()]
         );
         assert_eq!(
-            history_ids(&db, "private-member").await,
+            history_ids(&db, "leaf-member").await,
             vec![
                 Uuid::parse_str("30000000-0000-0000-0000-000000000004").unwrap(),
                 Uuid::parse_str("30000000-0000-0000-0000-000000000001").unwrap()
