@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                purchased_product_addons.purchase_id,\n                purchased_product_addons.addon_id,\n                product_addons.is_base_price,\n                purchased_product_addons.selected_options,\n                purchased_product_addons.selected_options_prices,\n                purchased_product_addons.selected_text\n            from purchases\n            inner join purchased_product_addons\n                on purchased_product_addons.purchase_id = purchases.id\n            inner join product_addons\n                on product_addons.id = purchased_product_addons.addon_id\n            where purchases.product_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "purchase_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "addon_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_base_price",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "selected_options",
+        "type_info": "Int4Array"
+      },
+      {
+        "ordinal": 4,
+        "name": "selected_options_prices",
+        "type_info": "MoneyArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "selected_text",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e845699435340494e91b20ddf4ff23fd181469eb1d1ceb1b6e9de9f6788b133d"
+}

@@ -31,10 +31,6 @@ pub(super) async fn ensure_user_may_purchase_ticket(
                     and allowed_group.path @> member_group.path
 
                 where group_memberships.user_id = $2
-                and (
-                    not group_memberships.specific
-                    or tk_ag.group_id = group_memberships.group_id
-                )
             )
             or exists (
                 select 1 from product_buyers

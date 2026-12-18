@@ -13,10 +13,6 @@ with visible_activities as (
         on assignment.product_id = tk_ag.product_id
 
     where group_memberships.user_id = $1
-    and (
-        not group_memberships.specific
-        or tk_ag.group_id = group_memberships.group_id
-    )
     -- filters
     and exists (
         select 1
@@ -115,7 +111,6 @@ select a.id,
             inner join groups ug on ag.path @> ug.path
             inner join group_memberships m on m.group_id = ug.id
             where g.product_id = tk.id and m.user_id = $1
-            and (not m.specific or g.group_id = m.group_id)
         ) or exists (
             select 1 from product_buyers b
             where b.product_id = tk.id and b.activity_id = a.id and b.user_id = $1

@@ -446,7 +446,11 @@ pub(crate) async fn reconcile_sumup_refund(ctx: &Context, id: Uuid) -> MinilithR
 /// DB errors.
 async fn clear_refund_claim(ctx: &Context, id: Uuid) -> MinilithResult<()> {
     let mut txn = ctx.db.begin().await?;
-    sqlx::query!("update transactions set refund_id = null where id = $1", id)
+    sqlx::query!(
+        "update transactions
+        set refund_id = null, refund_amount = null, refund_fee = null where id = $1",
+        id
+    )
         .execute(&mut txn.executor())
         .await?;
     txn.commit().await?;

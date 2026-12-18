@@ -753,6 +753,7 @@ mod tests {
         let expected: BTreeMap<String, bool> = [
             ("eligible", true),
             ("no-settings", true),
+            ("private-member", true),
             // the bell, off
             ("muted", false),
             // every tag the activity carries is opted out

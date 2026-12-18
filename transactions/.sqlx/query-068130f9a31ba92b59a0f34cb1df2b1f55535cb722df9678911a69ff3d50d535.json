@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, customer_id, payment_reference, refund_reference, refund_at,\n            refund_id, client_id, created, provider as \"provider!: Provider\"\n            from transactions where id = $1",
+  "query": "select id, customer_id, payment_reference, refund_reference, refund_at,\n            refund_amount, refund_id, client_id, created,\n            provider as \"provider!: Provider\"\n            from transactions where id = $1",
   "describe": {
     "columns": [
       {
@@ -30,21 +30,26 @@
       },
       {
         "ordinal": 5,
+        "name": "refund_amount",
+        "type_info": "Money"
+      },
+      {
+        "ordinal": 6,
         "name": "refund_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "client_id",
         "type_info": "Text"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "created",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "provider!: Provider",
         "type_info": {
           "Custom": {
@@ -73,10 +78,11 @@
       true,
       true,
       true,
+      true,
       false,
       false,
       false
     ]
   },
-  "hash": "f72e30c7c30e7bed0a4e906257f06489f6f672e78cfd5b113c78632e7c990698"
+  "hash": "068130f9a31ba92b59a0f34cb1df2b1f55535cb722df9678911a69ff3d50d535"
 }

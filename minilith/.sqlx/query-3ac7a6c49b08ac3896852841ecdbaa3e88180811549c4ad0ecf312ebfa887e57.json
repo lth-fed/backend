@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select tickets_been_released, sales_start from products where id = $1",
+  "query": "select tickets_been_released, sales_start, kind::text as \"kind!\" from products where id = $1",
   "describe": {
     "columns": [
       {
@@ -12,6 +12,11 @@
         "ordinal": 1,
         "name": "sales_start",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -21,8 +26,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "9ad5a6c60490b960358ad574688a355dc3b12390de8fb60480a0cf2c479027ee"
+  "hash": "3ac7a6c49b08ac3896852841ecdbaa3e88180811549c4ad0ecf312ebfa887e57"
 }

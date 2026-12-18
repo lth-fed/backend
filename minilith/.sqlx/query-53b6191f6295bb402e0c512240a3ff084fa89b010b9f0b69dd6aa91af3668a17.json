@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into songbook_favorites (user_id, song_id)\n                select $1, unnest($2::text[])\n                on conflict (user_id, song_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "53b6191f6295bb402e0c512240a3ff084fa89b010b9f0b69dd6aa91af3668a17"
+}

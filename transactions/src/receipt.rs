@@ -41,6 +41,10 @@ pub struct Data {
     pub payment_reference: String,
     /// Returreferens.
     pub refund_reference: Option<String>,
+    /// What was refunded (in ören), when the transaction was refunded.
+    pub refund_amount: Option<i64>,
+    /// The date the refund completed.
+    pub refund_date: Option<String>,
     /// Varor.
     pub wares: Vec<Ware>,
 
@@ -194,6 +198,8 @@ mod tests {
                 provider: Provider::Swish,
                 payment_reference: "payment-reference".to_owned(),
                 refund_reference: None,
+                refund_amount: None,
+                refund_date: None,
                 wares: vec![Ware {
                     name: "Biljett".to_owned(),
                     amount: 12_500,

@@ -80,7 +80,7 @@ impl CallbackRouter {
     }
 }
 
-pub(crate) use catalog::{load_addons, load_purchasable_addons};
+pub(crate) use catalog::{load_addons, load_addons_by_ids, load_purchasable_addons};
 pub(crate) use purchase::{callback, refund};
 pub(crate) use release::check_all_tickets;
 

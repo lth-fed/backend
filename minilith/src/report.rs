@@ -57,10 +57,11 @@ pub struct Data {
     #[serde(skip)]
     #[allow(clippy::struct_field_names, reason = "stfu")]
     pub creator_logo_data: Option<bytes::Bytes>,
-    pub fees: i64,
+    /// What the providers charged for payments.
+    pub payment_fees: i64,
     pub fees_external: i64,
-    /// Fees charged by the provider for refunding payments (kept apart from `fees`).
-    pub fees_refund: i64,
+    /// What the providers charged for refunds.
+    pub refund_fees: i64,
     pub per_object: Vec<Object>,
     /// Purchases refunded by an admin, in the same grouping as `per_object` but with the
     /// refunded amount as the price. Resales are not refunds and never show up here.
@@ -227,9 +228,9 @@ mod tests {
             creator_name: "Testsektionen".to_owned(),
             creator_logo_format: None,
             creator_logo_data: None,
-            fees: 0,
+            payment_fees: 0,
             fees_external: 0,
-            fees_refund: 0,
+            refund_fees: 0,
             per_object: Vec::new(),
             per_refund: Vec::new(),
             per_alcohol_category: Vec::new(),
@@ -249,7 +250,7 @@ mod tests {
                 price: 10_000,
                 number: 1,
             });
-            report.fees_refund = 100;
+            report.refund_fees = 100;
             let pdf = compile(&world, &report)?;
             assert!(pdf.starts_with(b"%PDF"));
         }

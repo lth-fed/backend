@@ -23,6 +23,28 @@ pub(crate) async fn load_addons(
     ticket_kind_id: Option<Uuid>,
     include_base: bool,
 ) -> MinilithResult<Vec<AvailableAddon>> {
+    let ids = sqlx::query_scalar!(
+        "select id
+        from product_addons
+        where set_id = $1
+        and ($2::uuid is null or id in (select addon_id from product_addon_links where product_id = $2))
+        and ($3 or not is_base_price)
+        order by product_addons.idx",
+        set_id,
+        ticket_kind_id,
+        include_base
+    )
+    .fetch_all(&mut db.executor())
+    .await?;
+    load_addons_by_ids(db, &ids).await
+}
+
+/// Loads the add-ons (with options and bookkeeping) by id, ignoring sets and product links. The
+/// accounting report needs this for purchased add-ons an admin has since unlinked from the product.
+pub(crate) async fn load_addons_by_ids(
+    db: &mut bin_common::Transaction<'_>,
+    addon_ids: &[Uuid],
+) -> MinilithResult<Vec<AvailableAddon>> {
     let options: HashMap<Uuid, Vec<AddonOption>> = sqlx::query!(
         "select distinct product_addon_options.id, product_addon_id, product_addon_options.idx,
         product_addon_options.name as \"name: DIS\", price,
@@ -34,12 +56,9 @@ pub(crate) async fn load_addons(
             inner join product_tags tag on tag.id = bk.category
             where bk.option_id = product_addon_options.id) as \"bkc!: Vec<String>\"
         from product_addon_options
-        inner join product_addons on (product_addons.id = product_addon_options.product_addon_id)
-        left join product_addon_links links on links.addon_id = product_addons.id
-        where product_addons.set_id = $1 and ($2::uuid is null or links.product_id = $2)
+        where product_addon_id = any($1)
         order by product_addon_options.idx",
-        set_id,
-        ticket_kind_id
+        addon_ids
     )
     .map(|row| {
         (
@@ -65,13 +84,9 @@ pub(crate) async fn load_addons(
         "select id, name as \"name: DIS\",
         multiple_alternatives, has_text_field, required, is_dietary_preferences
         from product_addons
-        where set_id = $1
-        and ($2::uuid is null or id in (select addon_id from product_addon_links where product_id = $2))
-        and ($3 or not is_base_price)
+        where id = any($1)
         order by product_addons.idx",
-        set_id,
-        ticket_kind_id,
-        include_base
+        addon_ids
     )
     .map(|row| AvailableAddon {
         inner: Addon {

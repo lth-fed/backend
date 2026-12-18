@@ -31,5 +31,3 @@ insert into group_memberships (user_id, group_id) values
 insert into group_adminships (user_id, group_id) values
     ('email:admin@example.com', (select id from groups where path = 'tlth.e'));
 
-update group_memberships set specific = true
-where group_id in (select id from groups where path::text like '%.nolla');

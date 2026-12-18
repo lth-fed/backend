@@ -81,12 +81,14 @@ pub struct SingleInfoResponse {
     pub id: Uuid,
     pub state: TransactionState,
     // customer_id: Option<String>,
-    /// What the provider charged for this payment (in ören); refund fees are separate.
-    pub purchase_fees: i64,
+    /// What the provider charged for this payment (in ören).
+    pub payment_fees: i64,
     /// Sum of the payment's wares (in ören): what the buyer paid.
     pub total: i64,
-    /// What refunding this transaction costs (in ören): flat on `Swish`, free on `SumUp`.
-    pub refund_fee: i64,
+    /// What the provider charged for the refund (in ören): flat on `Swish`, free on `SumUp`.
+    pub refund_fees: i64,
+    /// What was refunded (in ören); `0` when nothing was refunded.
+    pub refund_amount: i64,
     /// The provider the transaction was made with.
     /// `null` when the transaction does not exist.
     pub provider: Option<Provider>,

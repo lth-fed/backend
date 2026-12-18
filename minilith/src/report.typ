@@ -48,13 +48,13 @@
   table.header(if sv [Kategori] else [Category], table.vline(), if sv [Belopp (inkl. moms)] else [Amount (incl. VAT)]),
   table.hline(),
   if sv [Total försäljning] else [Total sales], format_currency(total_sales),
-  if sv [Totala avgifter] else [Total fees], [-#format_currency(data.fees)],
-  ..(if data.fees_refund != 0 { (if sv [Totala återbetalningsavgifter] else [Total refund fees], [-#format_currency(data.fees_refund)]) } else { () }),
+  if sv [Totala betalningsavgifter] else [Total payment fees], [-#format_currency(data.payment_fees)],
+  if sv [Totala återbetalningsavgifter] else [Total refund fees], [-#format_currency(data.refund_fees)],
   ..(if total_refunds != 0 { (if sv [Totala återbetalningar] else [Total refunds], [-#format_currency(total_refunds)]) } else { () }),
   if sv [Totala avgifter från externa tjänster] else [Total fees from external services],
   [-#format_currency(data.fees_external)],
   table.hline(),
-  total, format_currency(total_sales - data.fees - data.fees_refund - total_refunds - data.fees_external),
+  total, format_currency(total_sales - data.payment_fees - data.refund_fees - total_refunds - data.fees_external),
 )
 
 == #if sv [Försäljning per objekt] else [Sales per item]

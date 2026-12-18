@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, name as \"name: DIS\",\n        multiple_alternatives, has_text_field, required, is_dietary_preferences\n        from product_addons\n        where set_id = $1\n        and ($2::uuid is null or id in (select addon_id from product_addon_links where product_id = $2))\n        and ($3 or not is_base_price)\n        order by product_addons.idx",
+  "query": "select id, name as \"name: DIS\",\n        multiple_alternatives, has_text_field, required, is_dietary_preferences\n        from product_addons\n        where id = any($1)\n        order by product_addons.idx",
   "describe": {
     "columns": [
       {
@@ -36,9 +36,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid",
-        "Bool"
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -50,5 +48,5 @@
       false
     ]
   },
-  "hash": "a61613f9f76254c8e3dedfba239f4c9f962d06ddbc3905676d8b940c5aa7e7d0"
+  "hash": "b50363e278b5dfcc465915f1969465cbdc31dd41248fac1a56ac1590717fa994"
 }

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into product_activity_assignments (activity_id, product_id)\n            select activity_id, $1 from unnest($2::uuid[]) activity_id\n            on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1cfafff8ae83d48e3b2c1c532ef857e89e70d9ce17720c8c6973981c9dc232b4"
+}

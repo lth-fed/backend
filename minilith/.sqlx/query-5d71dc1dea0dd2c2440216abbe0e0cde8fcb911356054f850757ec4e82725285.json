@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from product_activity_assignments\n            where product_id = $1 and activity_id <> all($2::uuid[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d71dc1dea0dd2c2440216abbe0e0cde8fcb911356054f850757ec4e82725285"
+}

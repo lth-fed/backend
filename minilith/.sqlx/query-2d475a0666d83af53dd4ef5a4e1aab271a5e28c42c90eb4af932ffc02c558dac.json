@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                sales_start,\n                tickets_been_released,\n                kind::text as \"kind!\",\n                exists (\n                    select 1 from purchases where product_id = $1\n                ) as \"has_buyers!\",\n                exists (\n                    select 1 from product_buyers where product_id = $1\n                ) as \"has_invited_buyers!\",\n                array(\n                    select activity_id from product_activity_assignments\n                    where product_id = $1\n                ) as \"activity_ids!: Vec<Uuid>\"\n            from products\n            where id = $1\n            for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sales_start",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "tickets_been_released",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "has_buyers!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "has_invited_buyers!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "activity_ids!: Vec<Uuid>",
+        "type_info": "UuidArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2d475a0666d83af53dd4ef5a4e1aab271a5e28c42c90eb4af932ffc02c558dac"
+}

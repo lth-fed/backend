@@ -74,13 +74,14 @@ pub struct SoldProduct {
     pub name: InternationalizedString,
     pub kind: AdminProductKind,
     pub max_uses: i32,
-    /// Purchases that were not refunded.
+    /// All purchases, refunded ones included (`refunded` is how many of those were refunded).
     pub sold: i64,
     pub refunded: i64,
-    /// Sum of the purchase prices of the non-refunded purchases (in ören).
+    /// What the sales target group received: the snapshotted sale price of every purchase minus
+    /// refunds (in ören). Resale prices are passed through to the seller and do not count.
     pub revenue: i64,
     pub uses: i64,
-    /// `max_uses` summed over the non-refunded purchases: the most it could have been used.
+    /// `max_uses` summed over the purchases: the most it could have been used.
     pub uses_possible: i64,
 }
 
@@ -358,7 +359,7 @@ pub struct PurchaseHistoryStep {
     pub transaction_id: Option<Uuid>,
     /// What the buyer paid in this step (the transaction's total, in ören). `null` for transfers.
     pub paid: Option<i64>,
-    /// What was refunded to this buyer (in ören), if their payment was refunded.
+    /// What was refunded to this buyer (in ören), as reported by the payment provider.
     pub refunded: Option<i64>,
 }
 
@@ -376,14 +377,6 @@ pub(crate) async fn load_purchase_history(
     ctx: &ContextWrapper,
     purchase_id: Uuid,
 ) -> MinilithResult<Vec<PurchaseHistoryStep>> {
-    let purchase = sqlx::query!(
-        r#"select refunded_id, paid_price as "paid_price!"
-        from purchases where id = $1"#,
-        purchase_id,
-    )
-    .fetch_optional(&ctx.db)
-    .await?
-    .wrap_err_not_found()?;
     let rows = sqlx::query!(
         r#"select
             transaction.buyer_id,
@@ -432,16 +425,11 @@ pub(crate) async fn load_purchase_history(
     for row in rows {
         let payment = row.transaction_id.and_then(|id| info.get(&id));
         let paid = payment.map(|payment| payment.total);
-        // A resale refunds the previous owner's payment (the provider was told the listed price,
-        // which is that step's total), an admin refund the current owner's whole payment.
-        let refunded = if row.transaction_id.is_some() && row.transaction_id == purchase.refunded_id
-        {
-            Some(purchase.paid_price.0)
-        } else {
-            payment
-                .filter(|payment| matches!(payment.state, TransactionState::Refunded))
-                .map(|payment| payment.total)
-        };
+        // The provider reports what it refunded: the whole payment for an admin refund, the
+        // listed price for a resale's refund of the previous owner.
+        let refunded = payment
+            .filter(|payment| matches!(payment.state, TransactionState::Refunded))
+            .map(|payment| payment.refund_amount);
         steps.push(PurchaseHistoryStep {
             buyer_id: row.buyer_id,
             buyer_name: decrypt(row.buyer_name, "purchase history: buyer name")?,
@@ -544,11 +532,17 @@ impl Router {
                 products.kind::text as "kind!",
                 products.max_uses,
                 count(purchases.id) as "purchases!",
-                count(purchases.id) filter (where purchases.refunded_id is null) as "sold!",
+                count(purchases.id) as "sold!",
                 count(purchases.id) filter (where purchases.refunded_id is not null)
                     as "refunded!",
-                coalesce(sum(purchases.paid_price)
-                    filter (where purchases.refunded_id is null), '0.00'::money) as "revenue!",
+                coalesce(sum(
+                    (select coalesce(sum(option_price), '0.00'::money)
+                        from purchased_product_addons addon
+                        cross join lateral unnest(addon.selected_options_prices) option_price
+                        where addon.purchase_id = purchases.id)
+                    - case when purchases.refunded_id is not null
+                        then purchases.paid_price else '0.00'::money end
+                ), '0.00'::money) as "revenue!",
                 coalesce(sum((select count(*) from purchase_uses uses
                     where uses.purchase_id = purchases.id)), 0)::bigint as "uses!"
             from products

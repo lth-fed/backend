@@ -64,14 +64,16 @@ struct SingleInfoResponse {
     id: Uuid,
     state: TransactionState,
     customer_id: Option<String>,
-    /// What the provider charged for this payment (in ören); refund fees are separate.
-    purchase_fees: i64,
+    /// What the provider charged for this payment (in ören).
+    payment_fees: i64,
     /// `null` when we have no transaction with this id. Cancelling does not clear it.
     provider: Option<Provider>,
     /// Sum of the transaction's wares (in ören), including any fee wares. `0` when unknown.
     total: i64,
-    /// What refunding this transaction costs (in ören): flat on `Swish`, free on `SumUp`.
-    refund_fee: i64,
+    /// What the provider charged for the refund (in ören): flat on `Swish`, free on `SumUp`.
+    refund_fees: i64,
+    /// What was refunded (in ören); `0` when nothing was refunded.
+    refund_amount: i64,
     payment_reference: Option<String>,
     refund_reference: Option<String>,
     // ALSO UPDATE `minilith/transactions.rs`
@@ -235,13 +237,15 @@ impl Route {
         )
         .fetch_one(&mut txn.executor())
         .await?;
-        let swish_number = sqlx::query_scalar!(
-            "select swish_number from client_ids where client_id = $1",
+        let client = sqlx::query!(
+            r#"select swish_number, swish_refund_fee as "swish_refund_fee!"
+            from client_ids where client_id = $1"#,
             &transaction.client_id
         )
         .fetch_optional(&mut txn.executor())
         .await?
         .wrap_err_internal("client_id not found")?;
+        let swish_number = client.swish_number;
         let amount = amount.unwrap_or(total.0);
         if amount <= 0 || amount > total.0 {
             return Err(MinilithEndpointError::bad_user_input(
@@ -252,6 +256,12 @@ impl Route {
             ));
         }
         txn.commit().await?;
+        let refund_amount = PgMoney(amount);
+        let refund_fee = if matches!(transaction.provider, Provider::Swish) {
+            client.swish_refund_fee
+        } else {
+            PgMoney(0)
+        };
 
         match transaction.provider {
             Provider::Sumup => {
@@ -261,11 +271,14 @@ impl Route {
                 let refund_id = Uuid::new_v4();
                 let mut txn = self.db.begin().await?;
                 let claimed = sqlx::query!(
-                    "update transactions set refund_id = $2
+                    "update transactions
+                    set refund_id = $2, refund_amount = $3, refund_fee = $4
                     where id = $1 and refund_id is null and refund_at is null
                     and refund_reference is null",
                     id,
-                    refund_id
+                    refund_id,
+                    refund_amount,
+                    refund_fee
                 )
                 .execute(&mut txn.executor())
                 .await?;
@@ -292,7 +305,8 @@ impl Route {
                     if matches!(error, MinilithEndpointError::Forbidden(_)) {
                         let mut txn = self.db.begin().await?;
                         sqlx::query!(
-                            "update transactions set refund_id = null
+                            "update transactions
+                            set refund_id = null, refund_amount = null, refund_fee = null
                             where id = $1 and refund_id = $2",
                             id,
                             refund_id
@@ -344,11 +358,14 @@ impl Route {
                 // transaction by `refund_id`, and Swish may post it before we get a response.
                 let mut txn = self.db.begin().await?;
                 let claimed = sqlx::query!(
-                    "update transactions set refund_id = $2
+                    "update transactions
+                    set refund_id = $2, refund_amount = $3, refund_fee = $4
                     where id = $1 and refund_id is null and refund_at is null
                     and refund_reference is null",
                     id,
-                    refund_id
+                    refund_id,
+                    refund_amount,
+                    refund_fee
                 )
                 .execute(&mut txn.executor())
                 .await?;
@@ -376,7 +393,8 @@ impl Route {
                     let body = resp.text().await.ok();
                     let mut txn = self.db.begin().await?;
                     sqlx::query!(
-                        "update transactions set refund_id = null
+                        "update transactions
+                        set refund_id = null, refund_amount = null, refund_fee = null
                         where id = $1 and refund_id = $2",
                         id,
                         refund_id
@@ -433,7 +451,7 @@ impl Route {
         }
         let transactions = sqlx::query!(
             r#"select payment_reference as "payment_reference?", client_id as "client_id?",
-            refund_reference as "refund_reference?", refund_at,
+            refund_reference as "refund_reference?", refund_at, refund_amount, refund_fee,
             total_transaction_fee as "total_transaction_fee?",
             customer_id as "customer_id?", provider as "provider?: Provider",
             cancelled_at,
@@ -452,21 +470,6 @@ impl Route {
                 check_client_id(&auth, cid)?;
             }
         }
-        // Only `Swish` charges a fee per refund, and it is a flat per-client amount.
-        let client_ids = transactions
-            .iter()
-            .filter_map(|row| row.client_id.clone())
-            .collect::<Vec<_>>();
-        let refund_fees = sqlx::query!(
-            r#"select client_id, swish_refund_fee as "swish_refund_fee!"
-            from client_ids where client_id = any($1)"#,
-            &client_ids,
-        )
-        .fetch_all(&self.db)
-        .await?
-        .into_iter()
-        .map(|row| (row.client_id, row.swish_refund_fee.0))
-        .collect::<std::collections::HashMap<_, _>>();
         let mapped = transactions.into_iter().map(|row| SingleInfoResponse {
             id: row.id,
             state: if row.cancelled_at.is_some() {
@@ -479,17 +482,10 @@ impl Route {
                 TransactionState::Pending
             },
             customer_id: row.customer_id,
-            purchase_fees: row.total_transaction_fee.map_or(0, |money| money.0),
+            payment_fees: row.total_transaction_fee.map_or(0, |money| money.0),
+            refund_amount: row.refund_amount.map_or(0, |money| money.0),
             total: row.total.0,
-            refund_fee: match row.provider {
-                Some(Provider::Swish) => row
-                    .client_id
-                    .as_ref()
-                    .and_then(|client_id| refund_fees.get(client_id))
-                    .copied()
-                    .unwrap_or(0),
-                _ => 0,
-            },
+            refund_fees: row.refund_fee.map_or(0, |money| money.0),
             provider: row.provider,
             payment_reference: row.payment_reference,
             refund_reference: row.refund_reference,
@@ -873,7 +869,8 @@ impl Route {
         let mut txn = self.db.begin().await?;
         let transaction = sqlx::query!(
             "select id, customer_id, payment_reference, refund_reference, refund_at,
-            refund_id, client_id, created, provider as \"provider!: Provider\"
+            refund_amount, refund_id, client_id, created,
+            provider as \"provider!: Provider\"
             from transactions where id = $1",
             id
         )
@@ -933,6 +930,12 @@ impl Route {
                 transaction
                     .refund_at
                     .map(|_| transaction.refund_id.unwrap_or(id).to_string())
+            }),
+            refund_amount: transaction.refund_amount.map(|money| money.0),
+            refund_date: transaction.refund_at.map(|at| {
+                at.date()
+                    .format(&time::format_description::well_known::Iso8601::DATE)
+                    .unwrap_or_default()
             }),
             wares,
             customer_name: Some(body.customer_name.clone()),

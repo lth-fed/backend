@@ -21,8 +21,6 @@ insert into group_memberships (user_id, group_id) values
     ('private-member', '20000000-0000-0000-0000-000000000004'),
     ('no-settings', '20000000-0000-0000-0000-000000000003');
 
-update group_memberships set specific = true
-where group_id = '20000000-0000-0000-0000-000000000004';
 
 insert into sales_targets (id, group_id, email, iban) values
     ('20000000-0000-0000-0000-000000000005', '20000000-0000-0000-0000-000000000002', 'seed@invalid', '');

@@ -191,8 +191,6 @@ with eligible as (
         on allowed_group.path @> member_group.path
     inner join group_memberships
         on group_memberships.group_id = member_group.id
-    where member_group.id = allowed_group.id
-        or not group_memberships.specific
 
     union all
 
@@ -227,8 +225,6 @@ with eligible as (
         on allowed_group.path @> member_group.path
     inner join group_memberships
         on group_memberships.group_id = member_group.id
-    where member_group.id = allowed_group.id
-        or not group_memberships.specific
 
     union all
 
@@ -275,8 +271,6 @@ with eligible as (
         on host_group.path @> member_group.path
     inner join group_memberships
         on group_memberships.group_id = member_group.id
-    where member_group.id = host_group.id
-        or not group_memberships.specific
 
     union all
 
@@ -304,8 +298,6 @@ with eligible as (
     inner join groups member_group on target_group.path @> member_group.path
     inner join group_memberships
         on group_memberships.group_id = member_group.id
-    where member_group.id = target_group.id
-        or not group_memberships.specific
 )
 select notification_id, user_id, bool_or(receives) as receives
 from eligible

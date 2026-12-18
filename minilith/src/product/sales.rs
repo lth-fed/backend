@@ -15,8 +15,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::models::{BoughtAddon, PurchaseProvider};
-use super::{
-    purchase::record_automatic_activity_sale,ensure_affected_rows, purchase};
+use super::{ensure_affected_rows, purchase, purchase::record_automatic_activity_sale};
 use crate::{
     ContextWrapper, DbInternationalizedString as DIS, MinilithEndpointError, MinilithResult,
     transactions,

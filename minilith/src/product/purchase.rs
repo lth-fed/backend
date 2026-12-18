@@ -985,9 +985,8 @@ pub(super) async fn record_automatic_activity_sale(
     }
     let group_id: Uuid = sqlx::Row::try_get(&row, "group_id")?;
     // Deterministic id so every sale for the activity lands in the same movement.
-    let transaction_id = Uuid::from_u128(
-        activity_id.as_u128() ^ 0x41_55_54_4f_53_41_4c_45_5f_5f_5f_5f_5f_5f_5f_5f,
-    );
+    let transaction_id =
+        Uuid::from_u128(activity_id.as_u128() ^ 0x41_55_54_4f_53_41_4c_45_5f_5f_5f_5f_5f_5f_5f_5f);
     sqlx::query(
         "insert into stock_transactions (id, name, group_id, activity_id)
         values ($1, $2::jsonb, $3, $4)

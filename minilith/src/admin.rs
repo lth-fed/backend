@@ -39,8 +39,10 @@ use crate::{
 #[derive(Object)]
 struct CreateExternalUser {
     name: String,
-    /// The new user becomes a specific member of each of these groups for six months.
-    group_ids: Vec<Uuid>,
+    /// The activity the external user is buying a ticket for.
+    activity_id: Uuid,
+    /// The ticket kind they are invited to (guaranteed copy).
+    product_id: Uuid,
 }
 #[derive(Object)]
 struct CreateApiKey {
@@ -98,7 +100,6 @@ async fn insert_user_with_memberships(
     user_id: &str,
     name: &[u8],
     language: &[u8],
-    specific: bool,
     group_ids: &[Uuid],
     // When the memberships expire; `None` means they never do.
     until: Option<OffsetDateTime>,
@@ -116,15 +117,14 @@ async fn insert_user_with_memberships(
     if inserted.is_none() {
         return Ok(false);
     }
-    sqlx::query!(
-        "insert into group_memberships (user_id, group_id, specific, until)
-        select $1, group_id, $3, $4 from unnest($2::uuid[]) as group_id
-        on conflict (user_id, group_id) do update set specific = excluded.specific",
-        user_id,
-        group_ids,
-        specific,
-        until,
+    sqlx::query(
+        "insert into group_memberships (user_id, group_id, until)
+        select $1, group_id, $3 from unnest($2::uuid[]) as group_id
+        on conflict (user_id, group_id) do nothing",
     )
+    .bind(user_id)
+    .bind(group_ids)
+    .bind(until)
     .execute(&mut txn.executor())
     .await?;
     Ok(true)
@@ -1002,7 +1002,11 @@ async fn sync_ticket_pre_release_notification(
 #[derive(Debug, Clone, Object)]
 struct AdminPurchasedAddon {
     addon_id: Uuid,
+    /// The product's base-price add-on holds the product's price at the time of purchase.
+    is_base_price: bool,
     selected_options: Vec<i32>,
+    /// The prices the selected options were sold for, aligned with `selected_options`.
+    selected_options_prices: Vec<i64>,
     selected_text: String,
 }
 
@@ -1015,6 +1019,8 @@ struct AdminPurchasedTicket {
     owner_name: String,
     refunded: bool,
     transaction_id: Uuid,
+    /// What the current owner paid for the purchase (in ören).
+    paid_price: i64,
     owner_memberships: Vec<Uuid>,
     addons: Vec<AdminPurchasedAddon>,
 }
@@ -1106,9 +1112,12 @@ async fn lock_group_for_adminship_change(
     // FOR NO KEY UPDATE: every FK pointing at `groups` takes KEY SHARE on this row when a
     // child row is inserted, and plain FOR UPDATE would block/upgrade-deadlock against it.
     // Only deletes (which lock the row FOR UPDATE anyway) need the stronger mode.
-    sqlx::query_scalar!("select id from groups where id = $1 for no key update", group_id)
-        .fetch_one(db)
-        .await?;
+    sqlx::query_scalar!(
+        "select id from groups where id = $1 for no key update",
+        group_id
+    )
+    .fetch_one(db)
+    .await?;
     Ok(())
 }
 
@@ -2913,7 +2922,12 @@ impl Router {
                 purchases.purchaser_id,
                 purchases.owner_id,
                 owner.name as "owner_name?",
-                purchases.paid_price as "paid_price!"
+                (select coalesce(sum(option_price), '0.00'::money)
+                    from purchased_product_addons addon
+                    cross join lateral unnest(addon.selected_options_prices) option_price
+                    where addon.purchase_id = purchases.id) as "paid_price!",
+                case when purchases.refunded_id is null
+                    then '0.00'::money else purchases.paid_price end as "refunded_price!"
             from purchases
             inner join products on products.id = purchases.product_id
             left join users owner on owner.id = purchases.owner_id
@@ -2930,7 +2944,7 @@ impl Router {
         .fetch_all(&self.db)
         .await?;
         let mut csv = String::from(
-            "purchase_id,purchased_at,product_id,product_name,activity_id,purchaser_id,owner_id,owner_name,paid_price_sek\n",
+            "purchase_id,purchased_at,product_id,product_name,activity_id,purchaser_id,owner_id,owner_name,paid_price_sek,refunded_sek\n",
         );
         for row in rows {
             let owner_name = row.owner_name.map_or_else(
@@ -2944,7 +2958,7 @@ impl Router {
             let product_name = row.product_name.0.resolve_intl("en", "");
             let _ = writeln!(
                 csv,
-                "{},{},{},{},{},{},{},{},{:.2}",
+                "{},{},{},{},{},{},{},{},{:.2},{:.2}",
                 row.id,
                 row.purchased_at,
                 row.product_id,
@@ -2955,6 +2969,7 @@ impl Router {
                 csv_escape(&row.owner_id),
                 csv_escape(&owner_name),
                 row.paid_price.0 as f64 / 100.0,
+                row.refunded_price.0 as f64 / 100.0,
             );
         }
         Ok(Response::new(PlainText(csv)).header(
@@ -3070,11 +3085,15 @@ impl Router {
             r#"select
                 purchased_product_addons.purchase_id,
                 purchased_product_addons.addon_id,
+                product_addons.is_base_price,
                 purchased_product_addons.selected_options,
+                purchased_product_addons.selected_options_prices,
                 purchased_product_addons.selected_text
             from purchases
             inner join purchased_product_addons
                 on purchased_product_addons.purchase_id = purchases.id
+            inner join product_addons
+                on product_addons.id = purchased_product_addons.addon_id
             where purchases.product_id = $1"#,
             id,
         )
@@ -3083,7 +3102,13 @@ impl Router {
                 row.purchase_id,
                 AdminPurchasedAddon {
                     addon_id: row.addon_id,
+                    is_base_price: row.is_base_price,
                     selected_options: row.selected_options,
+                    selected_options_prices: row
+                        .selected_options_prices
+                        .iter()
+                        .map(|price| price.0)
+                        .collect(),
                     selected_text: self
                         .decrypt_addon_text(row.selected_text)
                         .wrap_err_encryption("purchased add-on text")?,
@@ -3110,6 +3135,7 @@ impl Router {
                 purchases.owner_id,
                 owner.name as "owner_name?",
                 (purchases.refunded_id is not null) as "refunded!",
+                purchases.paid_price as "paid_price!",
                 (select transaction_id from purchase_transactions
                     where purchase_id = purchases.id and transaction_id is not null
                     order by completed_at limit 1) as "transaction_id?",
@@ -3133,6 +3159,7 @@ impl Router {
             }),
             refunded: row.refunded,
             transaction_id: row.transaction_id.unwrap_or_default(),
+            paid_price: row.paid_price.0,
             owner_memberships: row.owner_memberships.unwrap_or_default(),
             addons: addons.get(&row.id).cloned().unwrap_or_default(),
         })
@@ -4565,22 +4592,21 @@ impl Router {
         Ok(())
     }
 
-    /// Creates an external user (no `LU` identity) and adds it as a *specific* member of every
-    /// group in `group_ids`, expiring six months from now. Give it credentials with `/api-keys`.
-    ///
-    /// Requires direct adminship of every group in `group_ids`.
+    /// Creates an anonymous external user (no `LU` identity) and invites them to a ticket kind of
+    /// an activity. External users have no group memberships: they see the activity and its
+    /// products through their `product_buyers` invite.
     ///
     /// # Errors
     ///
-    /// - `group_ids`: must contain at least one group
     /// - AUTH, DB
+    /// - `product_id`: the ticket kind is not part of the activity (foreign key)
     #[oai(path = "/external-users", method = "post")]
     async fn create_external_user(
         &self,
         user: User,
         Json(body): Json<CreateExternalUser>,
     ) -> MinilithResult<Json<CreatedUser>> {
-        ensure_groups_are_administered(&self.db, user.get_id(), &body.group_ids).await?;
+        check_activity_adminship(&self.db, user.get_id(), body.activity_id).await?;
 
         let user_id = format!("{EXTERNAL_USER_ID_PREFIX}{}", Uuid::new_v4());
         let mut txn = self.db.begin().await?;
@@ -4589,11 +4615,34 @@ impl Router {
             &user_id,
             &self.encrypt(&body.name),
             &self.encrypt("sv"),
-            true,
-            &body.group_ids,
-            Some(OffsetDateTime::now_utc() + time::Duration::days(182)),
+            &[],
+            None,
         )
         .await?;
+        match sqlx::query(
+            "insert into product_buyers (activity_id, product_id, user_id, guaranteed)
+            values ($1, $2, $3, true)
+            on conflict (activity_id, product_id, user_id) do nothing",
+        )
+        .bind(body.activity_id)
+        .bind(body.product_id)
+        .bind(&user_id)
+        .execute(&mut txn.executor())
+        .await
+        {
+            Ok(_) => {}
+            Err(err)
+                if err
+                    .as_database_error()
+                    .is_some_and(sqlx::error::DatabaseError::is_foreign_key_violation) =>
+            {
+                return Err(MinilithEndpointError::bad_frontend_code(
+                    "ticket is not part of this activity",
+                    "product_id",
+                ));
+            }
+            Err(err) => return Err(err.into()),
+        }
         txn.commit().await?;
 
         Ok(Json(CreatedUser { user_id }))
@@ -4632,7 +4681,6 @@ impl Router {
             &user_id,
             &self.encrypt(""),
             &self.encrypt(""),
-            false,
             &body.group_ids,
             None,
         )

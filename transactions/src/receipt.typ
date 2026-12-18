@@ -49,7 +49,11 @@
     #if sv [Orderdatum] else [Date of purchase]: #data.purchase_date \
     #if sv [Betalsätt] else [Payment provider]: #data.provider \
     #if sv [Betalreferens] else [Payment reference]: #data.payment_reference \
-    #if data.refund_reference != none [#if sv [Returreferens] else [Refund reference]: #data.refund_reference]
+    #if data.refund_reference != none [#if sv [Returreferens] else [Refund reference]: #data.refund_reference] \
+    #if data.refund_amount != none [
+      #if sv [Återbetalt belopp] else [Refunded amount]: #format_currency(-data.refund_amount / 100) \
+      #if data.refund_date != none [#if sv [Återbetalningsdatum] else [Refund date]: #data.refund_date]
+    ] \
 
     #if data.customer_name != none [
       #if sv [Kund] else [Customer]: #data.customer_name

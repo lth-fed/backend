@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (\n                select 1 from product_buyers\n                where product_id = $1 and activity_id <> all($2::uuid[])\n            ) as \"has_buyers!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_buyers!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "837b73c702e60e442fde9dc2fc8cfe8e3fe74f55f92ddd0ae054760ae307c9e1"
+}

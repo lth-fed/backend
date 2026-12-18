@@ -48,6 +48,10 @@ create table transactions (
     refund_reference text,
     refund_id uuid,
     refund_at timestamptz,
+    -- what was refunded (in money); null until a refund is claimed
+    refund_amount money,
+    -- what the provider charged for the refund (in money); null until a refund is claimed
+    refund_fee money,
     -- used to verify that the callbacks from e.g. Swish are actually from them
     refund_callback_identifier uuid
 );

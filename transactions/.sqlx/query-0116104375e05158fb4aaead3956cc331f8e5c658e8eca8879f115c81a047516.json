@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update transactions\n                            set refund_id = null, refund_amount = null, refund_fee = null\n                            where id = $1 and refund_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0116104375e05158fb4aaead3956cc331f8e5c658e8eca8879f115c81a047516"
+}

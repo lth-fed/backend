@@ -148,10 +148,13 @@ impl Router {
 
         let mut txn = self.db.begin().await?;
         // Serialize two admins replacing the list so the unique (group_id, idx) cannot collide.
-        sqlx::query_scalar!("select id from groups where id = $1 for no key update", group_id)
-            .fetch_optional(&mut txn.executor())
-            .await?
-            .wrap_err_not_found()?;
+        sqlx::query_scalar!(
+            "select id from groups where id = $1 for no key update",
+            group_id
+        )
+        .fetch_optional(&mut txn.executor())
+        .await?
+        .wrap_err_not_found()?;
         sqlx::query!("delete from group_links where group_id = $1", group_id)
             .execute(&mut txn.executor())
             .await?;

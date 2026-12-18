@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select client_id, swish_refund_fee as \"swish_refund_fee!\"\n            from client_ids where client_id = any($1)",
+  "query": "select swish_number, swish_refund_fee as \"swish_refund_fee!\"\n            from client_ids where client_id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "client_id",
+        "name": "swish_number",
         "type_info": "Text"
       },
       {
@@ -16,7 +16,7 @@
     ],
     "parameters": {
       "Left": [
-        "TextArray"
+        "Text"
       ]
     },
     "nullable": [
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "d78a7133a072a90cd5919c3e444944182a692c9c563d1f5764dc39e550a25154"
+  "hash": "154ccb47aaa4bdc04adade21b6ad5480163f6958bc941509698781560ac55251"
 }

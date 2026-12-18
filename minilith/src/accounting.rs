@@ -26,11 +26,6 @@ impl PurchasedTicket {
     }
 }
 
-struct ReportProduct {
-    name: crate::InternationalizedString,
-    addons: Vec<product::AvailableAddon>,
-}
-
 #[derive(Debug)]
 struct PurchasedAddon {
     addon_id: Uuid,
@@ -215,7 +210,7 @@ async fn generate_report(
         .iter()
         .map(|ticket| ticket.ticket_kind_id)
         .collect::<std::collections::HashSet<_>>();
-    let mut kinds = HashMap::with_capacity(product_ids.len());
+    let mut kind_names = HashMap::with_capacity(product_ids.len());
     for id in product_ids {
         let row = sqlx::query!(
             r#"select name as "name!: DIS" from products where id = $1"#,
@@ -223,23 +218,7 @@ async fn generate_report(
         )
         .fetch_one(&ctx.db)
         .await?;
-        // A product can have add-ons from multiple sets; load each linked set, base price included.
-        let sets = sqlx::query_scalar!(
-            "select distinct addon.set_id from product_addons addon inner join product_addon_links link on link.addon_id = addon.id where link.product_id = $1", id
-        ).fetch_all(&ctx.db).await?;
-        let mut available = Vec::new();
-        for set in sets {
-            available.extend(
-                product::load_addons(&mut ctx.db.begin().await?, set, Some(id), true).await?,
-            );
-        }
-        kinds.insert(
-            id,
-            ReportProduct {
-                name: row.name.0,
-                addons: available,
-            },
-        );
+        kind_names.insert(id, row.name.0);
     }
     let addons = sqlx::query!(
         r#"select purchased_product_addons.purchase_id,
@@ -277,6 +256,20 @@ async fn generate_report(
             addons
         },
     );
+    // The catalogue is looked up by the purchased add-on ids, not via the product's current links:
+    // an admin can unlink an add-on from a product after it was sold.
+    let mut purchased_addon_ids = addons
+        .values()
+        .flatten()
+        .map(|addon| addon.addon_id)
+        .collect::<Vec<_>>();
+    purchased_addon_ids.sort_unstable();
+    purchased_addon_ids.dedup();
+    let catalogue = product::load_addons_by_ids(&mut ctx.db.begin().await?, &purchased_addon_ids)
+        .await?
+        .into_iter()
+        .map(|addon| (addon.inner.id, addon))
+        .collect::<HashMap<_, _>>();
 
     // Every transaction of a purchase is a fee: the original sale, each resale, and the refunds
     // they caused (a resale refunds the previous owner). The provider charges those to us, so the
@@ -319,9 +312,23 @@ async fn generate_report(
             .map(|info| (info.id, info))
             .collect::<HashMap<_, _>>()
     };
+    // `SumUp` collects the payment's fee back when it is refunded (it only charges fees for
+    // payments that are paid out), so a refunded SumUp payment costs no fee. `fees_refund` is the
+    // provider's charge *for refunding* (Swish's flat fee, stored on the transaction when the
+    // refund was claimed, so later fee changes do not rewrite old reports).
     let fees: i64 = transaction_info
         .values()
-        .map(|info| info.purchase_fees)
+        .map(|info| {
+            let is_sumup_refund = matches!(
+                info.state,
+                fed_auth_verifier::callbacks::TransactionState::Refunded
+            ) && matches!(info.provider, Some(transactions::Provider::Sumup));
+            if is_sumup_refund {
+                0
+            } else {
+                info.payment_fees
+            }
+        })
         .sum();
     let fees_refund: i64 = transaction_info
         .values()
@@ -331,27 +338,28 @@ async fn generate_report(
                 fed_auth_verifier::callbacks::TransactionState::Refunded
             )
         })
-        .map(|info| info.refund_fee)
+        .map(|info| info.refund_fees)
         .sum();
 
     let mut per_object = BTreeMap::new();
     let mut per_refund = BTreeMap::new();
     let mut per_alcohol_category = BTreeMap::new();
     for purchased_ticket in &tickets {
-        let kind = kinds
+        let kind_name = kind_names
             .get(&purchased_ticket.ticket_kind_id)
-            .wrap_err_internal("accounting: purchased ticket kind is missing")?;
-        let kind_name = kind.name.resolve_intl(lang, "");
+            .wrap_err_internal("accounting: purchased ticket kind is missing")?
+            .resolve_intl(lang, "");
         // The price actually paid is snapshotted in the purchase's add-ons (the product's own price
         // is its base-price add-on); the catalogue price may have changed since, so only the
-        // snapshot counts as income.
+        // snapshot counts as income. This snapshot is also the original sale price after a
+        // resale, which is what the sales target group actually received (the resale price is
+        // passed through to the seller).
         let mut contributions = Vec::new();
+        let mut sale_total: i64 = 0;
 
         for addon in addons.get(&purchased_ticket.id).into_iter().flatten() {
-            let addon_data = kind
-                .addons
-                .iter()
-                .find(|available| available.inner.id == addon.addon_id)
+            let addon_data = catalogue
+                .get(&addon.addon_id)
                 .wrap_err_internal("accounting: purchased ticket addon is missing")?;
             for (selected_option, selected_price) in addon
                 .selected_options
@@ -364,6 +372,7 @@ async fn generate_report(
                     .find(|option| option.idx == *selected_option)
                     .wrap_err_internal("accounting: purchased ticket addon option is missing")?;
                 let price = selected_price.0;
+                sale_total += price;
                 let name = format!(
                     "{} - {}",
                     addon_data.inner.name.resolve_intl(lang, ""),
@@ -384,7 +393,8 @@ async fn generate_report(
             *per_refund
                 .entry((kind_name.to_owned(), refunded_amount))
                 .or_insert(0) += 1;
-            for (category, amount) in contributions {
+            for (category, amount) in scale_contributions(contributions, sale_total, refunded_amount)
+            {
                 *per_alcohol_category.entry(category).or_insert(0) -= amount;
             }
         } else {
@@ -408,9 +418,9 @@ async fn generate_report(
         creator_name: creator_name.resolve_intl(lang, "").to_owned(),
         creator_logo_format: image_format,
         creator_logo_data: image_data,
-        fees,
+        payment_fees: fees,
         fees_external: external_sale_fees,
-        fees_refund,
+        refund_fees: fees_refund,
         per_object: per_object
             .into_iter()
             .map(|((name, price), number)| report::Object {
@@ -444,6 +454,39 @@ async fn generate_report(
         total_sales,
         pdf,
     })
+}
+
+/// Scales a purchase's bookkeeping contributions down to the amount actually refunded. A refund is
+/// at what the current owner paid (the resale price after a resale), while the contributions are
+/// the original sale's snapshot, so the categories must net what the sales target group kept.
+fn scale_contributions(
+    contributions: Vec<(String, i64)>,
+    sale_total: i64,
+    refunded: i64,
+) -> Vec<(String, i64)> {
+    if sale_total <= 0 || refunded <= 0 {
+        return Vec::new();
+    }
+    let refunded = refunded.min(sale_total);
+    let mut by_category = BTreeMap::<String, i64>::new();
+    for (category, amount) in contributions {
+        *by_category.entry(category).or_insert(0) += amount;
+    }
+    let tagged: i64 = by_category.values().sum();
+    let target = tagged * refunded / sale_total;
+    let mut allocated = 0;
+    let mut shares = by_category
+        .into_iter()
+        .map(|(category, amount)| {
+            let share = amount * refunded / sale_total;
+            allocated += share;
+            (category, share)
+        })
+        .collect::<Vec<_>>();
+    if let Some((_, first)) = shares.first_mut() {
+        *first += target - allocated;
+    }
+    shares
 }
 
 /// Splits the paid price across an addon option's bookkeeping categories. The declared prices may

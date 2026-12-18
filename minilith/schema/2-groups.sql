@@ -59,8 +59,6 @@ create table group_memberships (
     group_id uuid not null references groups(id),
     -- if this is a time-limited membership:
     until timestamptz,
-    -- limits this member's visibility for other parts of the tree
-    specific boolean not null default false,
     primary key (user_id, group_id)
 );
 

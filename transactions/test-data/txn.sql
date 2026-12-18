@@ -26,7 +26,7 @@ values
     '3'::money,
     0.0,
     '3'::money,
-    '3'::money,
+    '0'::money,
     'lol leak no',
     'M8HCYDCD',
     'E-sektionen inom TLTH',

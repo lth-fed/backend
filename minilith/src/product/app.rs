@@ -421,10 +421,6 @@ async fn load_products(
                         on allowed_group.id = allowed.group_id
                         and allowed_group.path @> member_group.path
                     where allowed.product_id = product.id
-                    and (
-                        not membership.specific
-                        or allowed.group_id = membership.group_id
-                    )
                 )
                 or exists (
                     select 1 from product_buyers buyer
@@ -1236,10 +1232,13 @@ impl AppRouter {
         let mut txn = self.db.begin().await?;
         // Serialize with `POST /purchases/{id}/use` (which locks the same row) so a
         // use that commits concurrently cannot slip past the "unused" check below.
-        sqlx::query_scalar!("select id from purchases where id = $1 for no key update", id)
-            .fetch_optional(&mut txn.executor())
-            .await?
-            .wrap_err_not_found()?;
+        sqlx::query_scalar!(
+            "select id from purchases where id = $1 for no key update",
+            id
+        )
+        .fetch_optional(&mut txn.executor())
+        .await?
+        .wrap_err_not_found()?;
         let result = sqlx::query!(
             r#"update purchases purchase
             set for_resale = $3::money

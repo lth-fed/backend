@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select payment_reference as \"payment_reference?\", client_id as \"client_id?\",\n            refund_reference as \"refund_reference?\", refund_at,\n            total_transaction_fee as \"total_transaction_fee?\",\n            customer_id as \"customer_id?\", provider as \"provider?: Provider\",\n            cancelled_at,\n            (select coalesce(sum(amount), '0.00'::money) from transaction_wares\n                where transaction_wares.transaction_id = t.id) as \"total!\",\n            --\n            t.id as \"id!\"\n            from unnest($1::uuid[]) as t(id)\n            left join transactions on transactions.id = t.id",
+  "query": "select payment_reference as \"payment_reference?\", client_id as \"client_id?\",\n            refund_reference as \"refund_reference?\", refund_at, refund_amount, refund_fee,\n            total_transaction_fee as \"total_transaction_fee?\",\n            customer_id as \"customer_id?\", provider as \"provider?: Provider\",\n            cancelled_at,\n            (select coalesce(sum(amount), '0.00'::money) from transaction_wares\n                where transaction_wares.transaction_id = t.id) as \"total!\",\n            --\n            t.id as \"id!\"\n            from unnest($1::uuid[]) as t(id)\n            left join transactions on transactions.id = t.id",
   "describe": {
     "columns": [
       {
@@ -25,16 +25,26 @@
       },
       {
         "ordinal": 4,
-        "name": "total_transaction_fee?",
+        "name": "refund_amount",
         "type_info": "Money"
       },
       {
         "ordinal": 5,
+        "name": "refund_fee",
+        "type_info": "Money"
+      },
+      {
+        "ordinal": 6,
+        "name": "total_transaction_fee?",
+        "type_info": "Money"
+      },
+      {
+        "ordinal": 7,
         "name": "customer_id?",
         "type_info": "Text"
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "provider?: Provider",
         "type_info": {
           "Custom": {
@@ -51,17 +61,17 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "cancelled_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "total!",
         "type_info": "Money"
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "id!",
         "type_info": "Uuid"
       }
@@ -80,9 +90,11 @@
       true,
       true,
       true,
+      true,
+      true,
       null,
       null
     ]
   },
-  "hash": "8367b3ba4792db4645df46849534fb5e2add75f1daee6822cf961ebaffe17cf2"
+  "hash": "226fec7e136095d9d122290e6614414ccb952aaeb4a9669bf4172e66fdd7365c"
 }
