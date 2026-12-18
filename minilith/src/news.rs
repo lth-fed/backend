@@ -877,9 +877,9 @@ impl AdminRouter {
         // The post id doubles as the questionnaire product id and add-on set id.
         sqlx::query!(
             r#"insert into products (id, group_id, kind, name, description,
-                sales_organization, stock_real, stock_unit, stock_price,
+                sales_organization, stock_unit, stock_price,
                 sales_start, sales_stop, resale_start, resale_stop)
-            values ($1, $2, 'questionnaire', $3, '{}'::jsonb, $4, 1, 'st', 0,
+            values ($1, $2, 'questionnaire', $3, '{}'::jsonb, $4, 'st', 0,
                 now(), now() + interval '100 years', now(), now() + interval '100 years')
             on conflict (id) do update set name = excluded.name"#,
             id,

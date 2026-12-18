@@ -60,3 +60,30 @@ select
     news.questionnaire_product is not null as has_questionnaire
 from news
 inner join groups on groups.id = news.target_group_id;
+
+-- Signed effect of every stock record on the product's physical stock. `purchase`, `put-back` and
+-- `inventory` add units, `refund`, `take-out` and `balance` remove them; `sales`/`sales-refund`
+-- only reconcile stock handed out to an activity against what was sold, so they move nothing.
+create view stock_record_deltas as
+select
+    record.id,
+    record.transaction_id,
+    record.product_id,
+    record.kind,
+    record.amount,
+    case record.kind
+        when 'purchase' then record.amount
+        when 'put-back' then record.amount
+        when 'inventory' then record.amount
+        when 'refund' then -record.amount
+        when 'take-out' then -record.amount
+        when 'balance' then -record.amount
+        else 0
+    end::numeric as delta
+from stock_transaction_records record;
+
+-- The product's physical stock: simply the sum of its stock records (no cached column to drift).
+create view product_stock_levels as
+select product_id, sum(delta) as stock_real
+from stock_record_deltas
+group by product_id;

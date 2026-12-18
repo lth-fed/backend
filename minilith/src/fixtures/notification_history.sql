@@ -35,12 +35,12 @@ and not exists (select 1 from product_tags where group_id = target.group_id);
 
 insert into products (
     id, group_id, kind, name, description, sales_organization,
-    sales_stock, stock_real, stock_unit, stock_price, max_uses,
+    sales_stock, stock_unit, stock_price, max_uses,
     sales_start, sales_stop, resale_start, resale_stop
 )
 select
     '50000000-0000-0000-0000-000000000007'::uuid, target.group_id, 'activity_visibility', '{}'::jsonb, '{}'::jsonb,
-    target.id, 0, 0, 'st', 0,
+    target.id, 0, 'st', 0,
     1, now(), now() + interval '1 hour', now() + interval '1 hour', now() + interval '1 hour'
 from sales_targets target where target.id = '20000000-0000-0000-0000-000000000005'::uuid;
 
@@ -61,12 +61,12 @@ insert into activity_hosts (activity_id, group_id) values
 
 insert into products (
     id, group_id, kind, name, description, sales_organization,
-    sales_stock, stock_real, stock_unit, stock_price, max_uses,
+    sales_stock, stock_unit, stock_price, max_uses,
     sales_start, sales_stop, resale_start, resale_stop, been_purchased
 ) values (
     '50000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002',
     'ticket', '{}', '{}', '20000000-0000-0000-0000-000000000005',
-    100, 100, 'st', 0, 1,
+    100, 'st', 0, 1,
     now(), now() + interval '1 hour', now(), now() + interval '1 hour', true
 );
 

@@ -576,9 +576,9 @@ async fn seed_activities(ctx: &ContextWrapper, namespace: SeedNamespace) -> colo
         sqlx::query!(
             "insert into products
                 (id, group_id, kind, name, description, sales_organization,
-                 sales_stock, stock_real, stock_unit, stock_price, max_uses,
+                 sales_stock, stock_unit, stock_price, max_uses,
                  sales_start, sales_stop, resale_start, resale_stop)
-             values ($1, $2, 'activity_visibility', $3, $4, $5, 0, 0, 'st', 0, 1,
+             values ($1, $2, 'activity_visibility', $3, $4, $5, 0, 'st', 0, 1,
                      $6, $7, $7, $7)
              on conflict (id) do update set
                 name = excluded.name,
@@ -689,10 +689,10 @@ async fn seed_activities(ctx: &ContextWrapper, namespace: SeedNamespace) -> colo
             sqlx::query!(
                 "insert into products
                     (id, group_id, kind, name, description, sales_organization,
-                     sales_stock, stock_real, stock_unit, stock_price, max_uses,
+                     sales_stock, stock_unit, stock_price, max_uses,
                      sales_start, sales_stop, resale_start, resale_stop,
                      been_purchased, tickets_been_released)
-                 values ($1, $2, 'ticket', $3, '{}', $4, $7, $7, 'st', 0, 1,
+                 values ($1, $2, 'ticket', $3, '{}', $4, $7, 'st', 0, 1,
                      $5, $6, $5, $6, false, ($5 < now() and $6 > now()))
                  on conflict (id) do update set
                     name = excluded.name,

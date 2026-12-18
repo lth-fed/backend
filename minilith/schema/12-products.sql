@@ -31,9 +31,9 @@ create table products (
     -- https://github.com/lth-fed/backend/pull/7#discussion_r3145792223
     -- null when item isn't managed automatically (e.g. manually: shots or not at all: the spirits used for shots & drinks)
     sales_stock integer check (sales_stock is null or sales_stock >= 0),
-    -- what is manually entered using stock transactions.
-    stock_real integer not null,
+    -- physical stock is derived from `product_stock_levels` (sum of stock movements).
     stock_unit text not null,
+    -- cost per `stock_unit` in kr, with micro-kr (1e-6) precision: the API sends it scaled by 1e6.
     stock_price numeric(18, 6) not null,
     -- NOTE: no bookkeeping tag here; every price (the base price is an add-on too) is split over
     -- categories in `product_addon_option_bookkeepings`.

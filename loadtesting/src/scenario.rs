@@ -160,7 +160,6 @@ pub async fn create(admin: &AdminClient, request: &ScenarioRequest<'_>) -> Resul
                     description: description.clone(),
                     price: 0,
                     sales_stock: Some(request.stock_per_kind),
-                    stock_real: 0,
                     stock_unit: "st".to_owned(),
                     stock_price: 0,
                     bookkeeping_tag_ids: Vec::new(),

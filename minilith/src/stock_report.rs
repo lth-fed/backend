@@ -68,7 +68,7 @@ struct Movement {
     activity_name: String,
     product_name: String,
     amount: String,
-    /// Value in öre at the product's value per unit, when the amount is a whole number of units.
+    /// Value in öre at the product's value per unit.
     value: Option<i64>,
 }
 
@@ -174,12 +174,12 @@ pub(crate) async fn generate_stock_report(
             _ => row.amount,
         };
         entry.0 += signed;
-        // Value in öre for the record: amount × stock price (per unit).
+        // Value in öre for the record: amount × stock price (kr per unit) × 100.
         #[allow(
             clippy::cast_possible_truncation,
             reason = "stock values are whole öre; amounts are bounded by the stock table"
         )]
-        let value = (row.amount.abs() * row.stock_price).round() as i64;
+        let value = (row.amount.abs() * row.stock_price * 100.0).round() as i64;
         entry.1 += if signed < 0.0 { -value } else { value };
         movements.push(Movement {
             time: row.time.to_string(),

@@ -324,7 +324,6 @@ pub struct PutProduct {
     pub description: I18n,
     pub price: i64,
     pub sales_stock: Option<i32>,
-    pub stock_real: i32,
     pub stock_unit: String,
     pub stock_price: i64,
     pub bookkeeping_tag_ids: Vec<Uuid>,

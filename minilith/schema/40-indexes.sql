@@ -48,7 +48,7 @@ create unique index product_addons_one_base_per_set on product_addons (set_id)
 -- stock
 create index stock_transactions_by_group on stock_transactions using hash (group_id);
 create index stock_transaction_records_by_product
-    on stock_transaction_records using hash (product_id);
+    on stock_transaction_records using btree (product_id);
 
 -- notifications
 create index push_notifications_unsent_send_time on push_notifications (send_at) where sent = false;

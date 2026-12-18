@@ -418,8 +418,10 @@ struct StockLine {
     product_id: Uuid,
     name: InternationalizedString,
     sales_stock: Option<i32>,
-    stock_real: i32,
+    /// Derived from the group's stock movements (`product_stock_levels`).
+    stock_real: f64,
     stock_unit: String,
+    /// Cost per `stock_unit` in micro-kr (1/1 000 000 kr).
     stock_price: i64,
 }
 
@@ -470,10 +472,9 @@ struct StockHistoryMovement {
 #[derive(Object)]
 struct StockHistoryChange {
     kind: StockRecordKind,
-    /// Signed change to the stock level the kind moves: positive adds, negative removes.
-    /// `purchase`/`put-back`/`inventory` move `stock_real` up, `refund`/`take-out` move it
-    /// down; `sales`/`sales-refund` move `sales_stock` down/up. `balance` moves neither
-    /// (the loss is accounted inside the `take-out`), so its delta is 0.
+    /// Signed change to the product's physical stock: positive adds, negative removes.
+    /// `purchase`/`put-back`/`inventory` add, `refund`/`take-out`/`balance` remove;
+    /// `sales`/`sales-refund` are activity reconciliation only and have delta 0.
     delta: f64,
 }
 
@@ -510,8 +511,8 @@ struct PutProduct {
     price: i64,
     /// `None` when the stock is not managed automatically (only physical sales).
     sales_stock: Option<i32>,
-    stock_real: i32,
     stock_unit: String,
+    /// Cost per `stock_unit` in micro-kr (1/1 000 000 kr).
     stock_price: i64,
     /// Splits `price` over these product tags on the product's base-price add-on (equal length).
     /// Empty books nothing, which is only sensible for a free product.
@@ -673,12 +674,12 @@ async fn create_activity_visibility_product(
     sqlx::query!(
         "insert into products (
             id, group_id, kind, name, description, sales_organization,
-            sales_stock, stock_real, stock_unit, stock_price, max_uses,
+            sales_stock, stock_unit, stock_price, max_uses,
             sales_start, sales_stop, resale_start, resale_stop
         )
         select
             $1, $2, 'activity_visibility', $3::jsonb, $4::jsonb, target.id,
-            0, 0, 'st', 0, 1, $5, $6, $6, $6
+            0, 'st', 0, 1, $5, $6, $6, $6
         from sales_targets target
         where target.id = $7",
         product_id,
@@ -806,10 +807,6 @@ async fn check_addon_adminship(
     }
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "stock price is stored with 6 decimals but exposed in ören"
-)]
 #[allow(
     clippy::too_many_lines,
     reason = "a single linear query for the whole product aggregate"
@@ -836,9 +833,8 @@ async fn load_admin_product(db: &crate::PgPool, id: Uuid) -> MinilithResult<Admi
                 where base.product_id = p.id) as "bookkeeping_prices!: Vec<i64>",
             p.sales_organization,
             p.sales_stock,
-            p.stock_real,
             p.stock_unit,
-            p.stock_price::float8 as "stock_price!",
+            round(p.stock_price * 1000000)::bigint as "stock_price!",
             p.max_uses,
             p.sales_start,
             p.sales_stop,
@@ -917,9 +913,8 @@ async fn load_admin_product(db: &crate::PgPool, id: Uuid) -> MinilithResult<Admi
             bookkeeping_tag_ids,
             bookkeeping_prices,
             sales_stock: rows.sales_stock,
-            stock_real: rows.stock_real,
             stock_unit: rows.stock_unit,
-            stock_price: rows.stock_price as i64,
+            stock_price: rows.stock_price,
             max_uses: rows.max_uses,
             sales_start: rows.sales_start,
             sales_stop: rows.sales_stop,
@@ -1296,88 +1291,6 @@ impl Router {
         .await?;
         Ok(())
     }
-}
-
-async fn apply_stock_record(
-    txn: &mut bin_common::Transaction<'_>,
-    product_id: Uuid,
-    amount: i32,
-    kind: StockRecordKind,
-) -> MinilithResult<()> {
-    match kind {
-        StockRecordKind::TakeOut => {
-            sqlx::query!(
-                "update products set stock_real = stock_real - $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        StockRecordKind::PutBack => {
-            sqlx::query!(
-                "update products set stock_real = stock_real + $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        StockRecordKind::Purchase => {
-            sqlx::query!(
-                "update products set stock_real = stock_real + $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        StockRecordKind::Refund => {
-            sqlx::query!(
-                "update products set stock_real = stock_real - $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        StockRecordKind::Sales => {
-            sqlx::query!(
-                "update products set sales_stock = sales_stock - $2
-                where id = $1 and sales_stock is not null",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        StockRecordKind::SalesRefund => {
-            sqlx::query!(
-                "update products set sales_stock = sales_stock + $2
-                where id = $1 and sales_stock is not null",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        StockRecordKind::Balance => {
-            // A loss is accounted for inside the stock taken out to the activity: the units
-            // already left the physical store with the `take-out`. It does not move stock_real.
-        }
-        StockRecordKind::Inventory => {
-            // A stocktake records the difference between the counted and the booked level, so the
-            // adjustment is signed: positive puts units back into the books.
-            sqlx::query!(
-                "update products set stock_real = stock_real + $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-    }
-    Ok(())
 }
 
 fn csv_escape(value: &str) -> String {
@@ -2398,8 +2311,8 @@ impl Router {
     }
 
     /// Every stock movement that touched one product, oldest first, with the signed change
-    /// it made per record kind. Accumulating the `stock_real` kinds gives the product's
-    /// physical stock over time.
+    /// it made per record kind. Accumulating the deltas gives the product's physical stock
+    /// over time.
     ///
     /// # Errors
     ///
@@ -2417,22 +2330,13 @@ impl Router {
                 transaction.name as "name!: DIS",
                 transaction.activity_id,
                 transaction.time,
-                record.kind::text as "kind!",
-                coalesce(sum(case record.kind
-                    when 'purchase' then record.amount
-                    when 'put-back' then record.amount
-                    when 'inventory' then record.amount
-                    when 'sales-refund' then record.amount
-                    when 'refund' then -record.amount
-                    when 'take-out' then -record.amount
-                    when 'sales' then -record.amount
-                    else 0
-                end), 0)::float8 as "delta!"
-            from stock_transaction_records record
-            inner join stock_transactions transaction on transaction.id = record.transaction_id
-            where record.product_id = $1
-            group by transaction.id, record.kind
-            order by transaction.time, transaction.id, record.kind"#,
+                delta.kind::text as "kind!",
+                coalesce(sum(delta.delta), 0)::float8 as "delta!"
+            from stock_record_deltas delta
+            inner join stock_transactions transaction on transaction.id = delta.transaction_id
+            where delta.product_id = $1
+            group by transaction.id, delta.kind
+            order by transaction.time, transaction.id, delta.kind"#,
             id,
         )
         .fetch_all(&self.db)
@@ -2467,10 +2371,6 @@ impl Router {
     ///
     /// AUTH, DB.
     #[oai(path = "/groups/:group_id/stock", method = "get")]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "stock prices are small amounts"
-    )]
     async fn list_stock(
         &self,
         user: User,
@@ -2479,15 +2379,16 @@ impl Router {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
         let rows = sqlx::query!(
             r#"select
-                id,
-                name as "name!: DIS",
-                sales_stock,
-                stock_real,
-                stock_unit,
-                stock_price::float8 as "stock_price!"
+                products.id,
+                products.name as "name!: DIS",
+                products.sales_stock,
+                coalesce(level.stock_real, 0)::float8 as "stock_real!",
+                products.stock_unit,
+                round(products.stock_price * 1000000)::bigint as "stock_price!"
             from products
-            where group_id = $1 and kind = 'normal'
-            order by name"#,
+            left join product_stock_levels level on level.product_id = products.id
+            where products.group_id = $1 and products.kind = 'normal'
+            order by products.name"#,
             group_id,
         )
         .fetch_all(&self.db)
@@ -2500,7 +2401,7 @@ impl Router {
                 sales_stock: row.sales_stock,
                 stock_real: row.stock_real,
                 stock_unit: row.stock_unit,
-                stock_price: row.stock_price as i64,
+                stock_price: row.stock_price,
             });
         }
         Ok(Json(lines))
@@ -2578,7 +2479,8 @@ impl Router {
         Ok(Json(transactions))
     }
 
-    /// Registers a stock movement and applies it to the products' stock levels.
+    /// Registers a stock movement. Physical stock is derived from the records, so nothing else
+    /// has to be updated.
     ///
     /// # Errors
     ///
@@ -2586,7 +2488,6 @@ impl Router {
     #[oai(path = "/groups/:group_id/stock-transactions", method = "post")]
     #[allow(
         clippy::too_many_lines,
-        clippy::cast_possible_truncation,
         reason = "a single linear write of the stock movement"
     )]
     async fn create_stock_transaction(
@@ -2641,13 +2542,6 @@ impl Router {
             )
             .execute(&mut txn.executor())
             .await?;
-            apply_stock_record(
-                &mut txn,
-                record.product_id,
-                record.amount.round() as i32,
-                record.kind,
-            )
-            .await?;
         }
         if let Some(activity_id) = body.activity_id {
             for record in &body.records {
@@ -2682,11 +2576,14 @@ impl Router {
         let mut txn = self.db.begin().await?;
         // Only item products are counted; tickets hold a sale capacity, not a shelf.
         let lines = sqlx::query!(
-            r#"select id, stock_real
+            r#"select
+                products.id,
+                level.stock_real::float8 as "stock_real!"
             from products
-            where group_id = $1 and kind = 'normal' and stock_real <> 0
-            order by id
-            for no key update"#,
+            inner join product_stock_levels level on level.product_id = products.id
+            where products.group_id = $1 and products.kind = 'normal' and level.stock_real <> 0
+            order by products.id
+            for no key update of products"#,
             group_id,
         )
         .fetch_all(&mut txn.executor())
@@ -2713,23 +2610,16 @@ impl Router {
                 values (uuidv4(), $1, $2, $3::text::numeric, 'inventory')",
                 transaction_id,
                 line.id,
-                format!("{}", -line.stock_real),
+                format!("{:.6}", -line.stock_real),
             )
             .execute(&mut txn.executor())
-            .await?;
-            apply_stock_record(
-                &mut txn,
-                line.id,
-                -line.stock_real,
-                StockRecordKind::Inventory,
-            )
             .await?;
         }
         txn.commit().await?;
         Ok(Json(Some(transaction_id)))
     }
 
-    /// Overrides an existing stock movement, reversing its previous effect first.
+    /// Overrides an existing stock movement.
     ///
     /// # Errors
     ///
@@ -2737,7 +2627,6 @@ impl Router {
     #[oai(path = "/stock-transactions/:id", method = "put")]
     #[allow(
         clippy::too_many_lines,
-        clippy::cast_possible_truncation,
         reason = "a single linear write of the stock movement"
     )]
     async fn update_stock_transaction(
@@ -2758,36 +2647,6 @@ impl Router {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
         if let Some(activity_id) = body.activity_id {
             check_activity_adminship(&self.db, user.get_id(), activity_id).await?;
-        }
-        let old = sqlx::query!(
-            r#"select product_id, amount::float8 as "amount!", kind::text as "kind!"
-            from stock_transaction_records where transaction_id = $1"#,
-            id,
-        )
-        .fetch_all(&mut txn.executor())
-        .await?;
-        for record in old {
-            let reversed = match record.kind.as_str() {
-                "purchase" => StockRecordKind::Refund,
-                "refund" => StockRecordKind::Purchase,
-                "sales" => StockRecordKind::SalesRefund,
-                "sales-refund" => StockRecordKind::Sales,
-                // Reversing a take-out puts the units back into the physical stock. A
-                // `balance` never moved stock_real, so reversing it is a no-op.
-                "take-out" => StockRecordKind::PutBack,
-                "balance" => StockRecordKind::Balance,
-                "put-back" => StockRecordKind::TakeOut,
-                // An adjustment reverses by negating itself; it has no mirrored kind.
-                "inventory" => StockRecordKind::Inventory,
-                _ => continue,
-            };
-            let amount = record.amount.round() as i32;
-            let amount = if matches!(reversed, StockRecordKind::Inventory) {
-                -amount
-            } else {
-                amount
-            };
-            apply_stock_record(&mut txn, record.product_id, amount, reversed).await?;
         }
         sqlx::query!(
             "delete from stock_transaction_records where transaction_id = $1",
@@ -2826,13 +2685,6 @@ impl Router {
                 record.kind.as_str(),
             )
             .execute(&mut txn.executor())
-            .await?;
-            apply_stock_record(
-                &mut txn,
-                record.product_id,
-                record.amount.round() as i32,
-                record.kind,
-            )
             .await?;
         }
         if let Some(activity_id) = body.activity_id {
@@ -3674,14 +3526,15 @@ impl Router {
         sqlx::query!(
             r#"insert into products (
                 id, group_id, kind, image_id, name, description, sales_organization,
-                sales_stock, stock_real, stock_unit, stock_price, max_uses,
+                sales_stock, stock_unit, stock_price, max_uses,
                 sales_start, sales_stop, resale_start, resale_stop,
                 store_general_sales, store_online_self_serve, store_internal_id,
                 store_alcohol_by_volume, tickets_guaranteed, tickets_require_other,
                 ui_specialization
             ) values (
-                $1, $2, $3::text::product_kind, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                $14, $15, $16, $17, $18, $19, $20, $21, $22, $23
+                $1, $2, $3::text::product_kind, $4, $5, $6, $7, $8, $9,
+                $10::bigint::numeric / 1000000, $11, $12, $13,
+                $14, $15, $16, $17, $18, $19, $20, $21, $22
             )
             on conflict (id) do update set
                 group_id = excluded.group_id,
@@ -3691,7 +3544,6 @@ impl Router {
                 description = excluded.description,
                 sales_organization = excluded.sales_organization,
                 sales_stock = excluded.sales_stock,
-                stock_real = excluded.stock_real,
                 stock_unit = excluded.stock_unit,
                 stock_price = excluded.stock_price,
                 max_uses = excluded.max_uses,
@@ -3714,9 +3566,8 @@ impl Router {
             body.description.to_json_value(),
             body.sales_target_id,
             body.sales_stock,
-            body.stock_real,
             body.stock_unit,
-            body.stock_price as f64,
+            body.stock_price,
             body.max_uses,
             body.sales_start,
             body.sales_stop,
