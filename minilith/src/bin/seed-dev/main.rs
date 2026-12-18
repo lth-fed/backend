@@ -19,6 +19,8 @@
     reason = "fixture script: panicking on bad static input is fine, the data tables are intentionally large, and short loop bindings (`a`, `k`) read more cleanly than full words in tight scopes."
 )]
 
+mod data;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -34,6 +36,8 @@ use uuid::Uuid;
 
 const LOGO_IMG: Uuid = Uuid::from_u128(0x7c315a13_eff7_4268_89b9_5e072611ea21);
 const TESTING_ID_XOR: u128 = 0x7e57_0000_0000_0000_0000_0000_0000_0000;
+/// Counter-sale purchaser used by the physical sales flow when no buyer is supplied.
+const ANONYMOUS_BUYER: &str = "internal:anonymous-physical-sales";
 
 #[derive(Clone, Copy)]
 struct SeedNamespace {
@@ -811,277 +815,25 @@ struct ProductSeed<'a> {
     sales_stock: Option<i32>,
 }
 
-async fn seed_products(ctx: &ContextWrapper, namespace: SeedNamespace) -> color_eyre::Result<()> {
-    let products: &[ProductSeed] = &[
-        ProductSeed {
-            id: Uuid::from_u128(0x7b9b_c9a8_0b1a_4aad_b5c3_3ed6_d320_6546),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Tuborg Grön",
-            name_sv: "Tuborg Grön",
-            description_en: "Mmmmm",
-            description_sv: "Mmmmm",
-            price_ore: 1_800,
-            bookkeeping_tag_en: "Beer",
-            bookkeeping_tag_sv: "Öl",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 42_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0x7b9b_c9a8_0b1a_4aad_b5c3_3ed6_d320_6543),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "1664 Blanc",
-            name_sv: "1664 Blanc",
-            description_en: "Veteöl",
-            description_sv: "Veteöl",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Beer",
-            bookkeeping_tag_sv: "Öl",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 45_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0x7b9b_c9a8_0b1a_4aad_b5c3_3ed6_d320_6545),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Guinnes Draught",
-            name_sv: "Guinnes Draught",
-            description_en: "Mörkt",
-            description_sv: "Mörkt",
-            price_ore: 3_500,
-            bookkeeping_tag_en: "Beer",
-            bookkeeping_tag_sv: "Öl",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 45_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0001),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Absolut Vodka",
-            name_sv: "Absolut Vodka",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Spirits",
-            bookkeeping_tag_sv: "Sprit",
-            stock_unit: "g",
-            sales_stock: None,
-            alcohol_by_volume: 400_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0002),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Absolut Vodka Citron",
-            name_sv: "Absolut Vodka Citron",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Spirits",
-            bookkeeping_tag_sv: "Sprit",
-            stock_unit: "g",
-            sales_stock: None,
-            alcohol_by_volume: 400_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0003),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Absolut Vodka Vanilj",
-            name_sv: "Absolut Vodka Vanilj",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Spirits",
-            bookkeeping_tag_sv: "Sprit",
-            stock_unit: "g",
-            sales_stock: None,
-            alcohol_by_volume: 400_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0004),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Bäska Droppar",
-            name_sv: "Bäska Droppar",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Spirits",
-            bookkeeping_tag_sv: "Sprit",
-            stock_unit: "g",
-            sales_stock: None,
-            alcohol_by_volume: 385_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0005),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "The Sour Project Grapefruit",
-            name_sv: "The Sour Project Grapefruit",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Other fermented alcoholic beverage",
-            bookkeeping_tag_sv: "Annan jäst alkoholdryck",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 45_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0006),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "The Mojito Project",
-            name_sv: "The Mojito Project",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Beverage with spirits",
-            bookkeeping_tag_sv: "Spritdryck",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 45_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0007),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "The Pina Colada Project",
-            name_sv: "The Pina Colada Project",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Other fermented alcoholic beverage",
-            bookkeeping_tag_sv: "Annan jäst alkoholdryck",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 45_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0008),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "The Bellini Project",
-            name_sv: "The Bellini Project",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Beverage with spirits",
-            bookkeeping_tag_sv: "Spritdryck",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 45_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0009),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "POMPOM Skumtomte",
-            name_sv: "POMPOM Skumtomte",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Other fermented alcoholic beverage",
-            bookkeeping_tag_sv: "Annan jäst alkoholdryck",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 45_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000a),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Vintry's Taverna",
-            name_sv: "Vintry's Taverna",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Wine",
-            bookkeeping_tag_sv: "Vin",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 130_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000b),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Les Fumées Blanches",
-            name_sv: "Les Fumées Blanches",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Wine",
-            bookkeeping_tag_sv: "Vin",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 120_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000c),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Caprice Kir",
-            name_sv: "Caprice Kir",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Wine",
-            bookkeeping_tag_sv: "Vin",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 110_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000d),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Strongbow",
-            name_sv: "Strongbow",
-            description_en: "",
-            description_sv: "",
-            price_ore: 2_500,
-            bookkeeping_tag_en: "Other fermented alcoholic beverage",
-            bookkeeping_tag_sv: "Annan jäst alkoholdryck",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 45_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000e),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Carlsberg Alkoholfri",
-            name_sv: "Carlsberg Alkoholfri",
-            description_en: "",
-            description_sv: "",
-            price_ore: 1_500,
-            bookkeeping_tag_en: "Non-alcoholic",
-            bookkeeping_tag_sv: "Lättdryck",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 5_000,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_000f),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Guinness Alkoholfri",
-            name_sv: "Guinness Alkoholfri",
-            description_en: "",
-            description_sv: "",
-            price_ore: 1_500,
-            bookkeeping_tag_en: "Non-alcoholic",
-            bookkeeping_tag_sv: "Lättdryck",
-            stock_unit: "st",
-            sales_stock: Some(i32::MAX),
-            alcohol_by_volume: 0,
-        },
-        ProductSeed {
-            id: Uuid::from_u128(0xe000_0000_0000_0000_0000_0000_0000_0010),
-            group_path: "tlth.e.alkoholforradet",
-            name_en: "Skåne Akvavit Alkoholfri",
-            name_sv: "Skåne Akvavit Alkoholfri",
-            description_en: "",
-            description_sv: "",
-            price_ore: 1_500,
-            bookkeeping_tag_en: "Non-alcoholic",
-            bookkeeping_tag_sv: "Lättdryck",
-            stock_unit: "g",
-            sales_stock: None,
-            alcohol_by_volume: 0,
-        },
-    ];
+struct SalesDeviceSeed<'a> {
+    id: Uuid,
+    name: &'a str,
+    /// Activity title to attach the sales device to.
+    activity: &'a str,
+}
 
-    for product in products {
+struct PurchaseSeed<'a> {
+    id: Uuid,
+    product: &'a str,
+    sales_device: &'a str,
+    transaction_id: Uuid,
+    /// RFC 3339 timestamp; also used as the payment time.
+    purchased_at: &'a str,
+    fee_ore: i64,
+}
+
+async fn seed_products(ctx: &ContextWrapper, namespace: SeedNamespace) -> color_eyre::Result<()> {
+    for product in data::PRODUCTS {
         let product_id = namespace.id(product.id);
         let product_group_path = namespace.path(product.group_path);
         let product_group_id = group_id(ctx, &product_group_path).await?;
@@ -1169,6 +921,520 @@ async fn seed_products(ctx: &ContextWrapper, namespace: SeedNamespace) -> color_
     Ok(())
 }
 
+async fn activity_by_title(
+    ctx: &ContextWrapper,
+    namespace: SeedNamespace,
+    title: &str,
+) -> color_eyre::Result<(Uuid, OffsetDateTime)> {
+    let root = namespace
+        .root_path
+        .parse::<PgLTree>()
+        .wrap_err("parse namespace root")?;
+    let activities = sqlx::query!(
+        r#"select distinct activity.id, activity.time_end
+           from activities activity
+           inner join activity_hosts host on host.activity_id = activity.id
+           inner join groups host_group on host_group.id = host.group_id
+           where (activity.title->>'en' = $1 or activity.title->>'sv' = $1)
+           and host_group.path <@ $2::ltree"#,
+        title,
+        root,
+    )
+    .fetch_all(&ctx.db)
+    .await?;
+    match activities.as_slice() {
+        [activity] => Ok((activity.id, activity.time_end)),
+        [] => color_eyre::eyre::bail!(
+            "no activity matches seeded title {title:?} in namespace {:?}",
+            namespace.root_path
+        ),
+        _ => color_eyre::eyre::bail!(
+            "expected one activity matching seeded title {title:?}, found {}",
+            activities.len()
+        ),
+    }
+}
+
+async fn seed_sales_devices(
+    ctx: &ContextWrapper,
+    namespace: SeedNamespace,
+) -> color_eyre::Result<()> {
+    for device in data::SALES_DEVICES {
+        let (activity_id, activity_end) =
+            activity_by_title(ctx, namespace, device.activity).await?;
+        sqlx::query!(
+            "insert into physical_sales_clients (id, name, group_id, activity_id, until)
+             values ($1, $2, null, $3, $4)
+             on conflict (id) do update set
+                name = excluded.name,
+                group_id = excluded.group_id,
+                activity_id = excluded.activity_id,
+                until = excluded.until",
+            namespace.id(device.id),
+            device.name,
+            activity_id,
+            activity_end,
+        )
+        .execute(&ctx.db)
+        .await
+        .wrap_err_with(|| format!("seed sales device {}", device.name))?;
+    }
+    Ok(())
+}
+
+async fn seed_purchases(ctx: &ContextWrapper, namespace: SeedNamespace) -> color_eyre::Result<()> {
+    let transactions_database_url = std::env::var("TRANSACTIONS_DATABASE_URL")
+        .wrap_err("`TRANSACTIONS_DATABASE_URL` not set")?;
+    let transactions_db = sqlx::PgPool::connect(&transactions_database_url)
+        .await
+        .wrap_err("connect to transactions database")?;
+
+    let transactions_token =
+        std::env::var("TRANSACTIONS_TOKEN").wrap_err("`TRANSACTIONS_TOKEN` not set")?;
+    let (client_id, callback_url_v1) = sqlx::query_as::<_, (String, String)>(
+        "select client_id, callback_url_v1 from api_tokens where token = $1",
+    )
+    .bind(&transactions_token)
+    .fetch_optional(&transactions_db)
+    .await
+    .wrap_err("lookup transactions api token")?
+    .ok_or_else(|| {
+        color_eyre::eyre::eyre!(
+            "TRANSACTIONS_TOKEN is not in transactions.api_tokens; load \
+             transactions/test-data/auth.sql into the transactions database first"
+        )
+    })?;
+
+    let mut user_txn = ctx.db.begin().await?;
+    sqlx::query!(
+        "insert into users (id, name, language) values ($1, $2, $3)
+         on conflict (id) do nothing",
+        ANONYMOUS_BUYER,
+        ctx.encrypt("Anonymous counter sale"),
+        ctx.encrypt("en"),
+    )
+    .execute(&mut user_txn.executor())
+    .await?;
+    user_txn.commit().await?;
+
+    for purchase in data::PURCHASES {
+        let purchase_id = namespace.id(purchase.id);
+        let exists = sqlx::query_scalar!(
+            "select exists (select 1 from purchases where id = $1) as \"exists!\"",
+            purchase_id,
+        )
+        .fetch_one(&ctx.db)
+        .await?;
+        if exists {
+            continue;
+        }
+
+        let sales_devices = sqlx::query!(
+            "select id, activity_id from physical_sales_clients where name = $1",
+            purchase.sales_device,
+        )
+        .fetch_all(&ctx.db)
+        .await?;
+        let sales_device = match sales_devices.as_slice() {
+            [device] => device,
+            [] => color_eyre::eyre::bail!(
+                "no sales device named {:?} found for seeded purchase",
+                purchase.sales_device
+            ),
+            _ => color_eyre::eyre::bail!(
+                "expected only one sales device named {:?} in the seed, found {}",
+                purchase.sales_device,
+                sales_devices.len()
+            ),
+        };
+        let Some(sales_device_activity_id) = sales_device.activity_id else {
+            color_eyre::eyre::bail!(
+                "seeded sales device {:?} is not tied to an activity",
+                purchase.sales_device
+            );
+        };
+
+        let products = sqlx::query!(
+            r#"select product.id, product.group_id, base.price as "price!"
+               from products product
+               inner join product_base_prices base on base.product_id = product.id
+               where product.kind = 'normal'
+               and (product.name->>'en' = $1 or product.name->>'sv' = $1)"#,
+            purchase.product,
+        )
+        .fetch_all(&ctx.db)
+        .await?;
+        let product = match products.as_slice() {
+            [product] => product,
+            [] => color_eyre::eyre::bail!(
+                "no normal product named {:?} found for seeded purchase",
+                purchase.product
+            ),
+            _ => color_eyre::eyre::bail!(
+                "expected only one product named {:?} in the seed, found {}",
+                purchase.product,
+                products.len()
+            ),
+        };
+        let product_id = product.id;
+        let price_ore = product.price.0;
+        let purchased_at = dt(purchase.purchased_at);
+        let timeout_at = purchased_at + time::Duration::minutes(20);
+        let transaction_id = namespace.id(purchase.transaction_id);
+        let payment_reference = format!("seed-{transaction_id}");
+
+        sqlx::query(
+            "insert into transactions
+                (id, customer_id, client_id, callback_url_v1, created, payment_reference,
+                 paid_at, timeout, provider, total_transaction_fee, callback_identifier)
+             values ($1, $2, $3, $4, $5, $6, $5, $7, 'sumup'::provider, $8, $9)
+             on conflict (id) do update set
+                customer_id = excluded.customer_id,
+                client_id = excluded.client_id,
+                callback_url_v1 = excluded.callback_url_v1,
+                created = excluded.created,
+                payment_reference = excluded.payment_reference,
+                paid_at = excluded.paid_at,
+                timeout = excluded.timeout,
+                provider = excluded.provider,
+                total_transaction_fee = excluded.total_transaction_fee,
+                callback_identifier = excluded.callback_identifier",
+        )
+        .bind(transaction_id)
+        .bind(ANONYMOUS_BUYER)
+        .bind(&client_id)
+        .bind(&callback_url_v1)
+        .bind(purchased_at)
+        .bind(&payment_reference)
+        .bind(timeout_at)
+        .bind(PgMoney(purchase.fee_ore))
+        .bind(Uuid::nil())
+        .execute(&transactions_db)
+        .await
+        .wrap_err_with(|| format!("seed payment transaction {transaction_id}"))?;
+
+        sqlx::query("delete from transaction_wares where transaction_id = $1")
+            .bind(transaction_id)
+            .execute(&transactions_db)
+            .await
+            .wrap_err("clear seeded transaction wares")?;
+        sqlx::query(
+            "insert into transaction_wares
+                (idx, transaction_id, name, amount, currency, tax)
+             values (0, $1, $2, $3, 'SEK', 1.0::double precision)",
+        )
+        .bind(transaction_id)
+        .bind(purchase.product)
+        .bind(PgMoney(price_ore))
+        .execute(&transactions_db)
+        .await
+        .wrap_err("seed transaction ware")?;
+
+        let mut txn = ctx.db.begin().await?;
+        let inserted = sqlx::query_scalar!(
+            "insert into purchases
+                (id, product_id, purchaser_id, owner_id, paid_price, activity_id, purchased_at)
+             values ($1, $2, $3, $3, $4, $6, $5)
+             on conflict (id) do nothing
+             returning id",
+            purchase_id,
+            product_id,
+            ANONYMOUS_BUYER,
+            PgMoney(price_ore),
+            purchased_at,
+            sales_device_activity_id,
+        )
+        .fetch_optional(&mut txn.executor())
+        .await?;
+        if inserted.is_none() {
+            txn.rollback().await?;
+            continue;
+        }
+
+        sqlx::query!(
+            "insert into physical_sales
+                (transaction_id, sales_device_id, buyer_id, total, created_at)
+             values ($1, $2, $3, $4, $5)",
+            transaction_id,
+            sales_device.id,
+            ANONYMOUS_BUYER,
+            PgMoney(price_ore),
+            purchased_at,
+        )
+        .execute(&mut txn.executor())
+        .await?;
+
+        sqlx::query!(
+            "insert into purchase_transactions
+                (purchase_id, seller_id, buyer_id, completed_at, transaction_id)
+             values ($1, null, $2, $3, $4)",
+            purchase_id,
+            ANONYMOUS_BUYER,
+            purchased_at,
+            transaction_id,
+        )
+        .execute(&mut txn.executor())
+        .await?;
+
+        sqlx::query!(
+            r#"insert into purchased_product_addons
+                (addon_id, purchase_id, selected_options, selected_options_prices, selected_text)
+             select addon.id, $1, '{0}'::integer[], array[$2::money], ''::bytea
+             from product_addons addon
+             where addon.set_id = $3 and addon.is_base_price"#,
+            purchase_id,
+            PgMoney(price_ore),
+            product_id,
+        )
+        .execute(&mut txn.executor())
+        .await?;
+
+        let claimed = sqlx::query!(
+            "update products
+             set sales_stock = sales_stock - 1, been_purchased = true
+             where id = $1 and (sales_stock is null or sales_stock > 0)",
+            product_id,
+        )
+        .execute(&mut txn.executor())
+        .await?;
+        if claimed.rows_affected() != 1 {
+            color_eyre::eyre::bail!("seeded purchase product {:?} is sold out", purchase.product);
+        }
+
+        let sale_transaction_id = Uuid::from_u128(
+            sales_device_activity_id.as_u128() ^ 0x41_55_54_4f_53_41_4c_45_5f_5f_5f_5f_5f_5f_5f_5f,
+        );
+        let sale_record_id = Uuid::from_u128(
+            purchase_id.as_u128() ^ 0x53_41_4c_45_5f_52_45_43_4f_52_44_5f_5f_5f_5f_5f,
+        );
+        sqlx::query!(
+            "insert into stock_transactions (id, name, group_id, activity_id, time)
+             values ($1, $2, $3, $4, $5)
+             on conflict (id) do nothing",
+            sale_transaction_id,
+            serde_json::json!({ "en": "Automatic sales", "sv": "Automatisk försäljning" }),
+            product.group_id,
+            sales_device_activity_id,
+            purchased_at,
+        )
+        .execute(&mut txn.executor())
+        .await?;
+        sqlx::query!(
+            "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)
+             values ($1, $2, $3, 1::numeric, 'sales'::stock_record_kind)",
+            sale_record_id,
+            sale_transaction_id,
+            product_id,
+        )
+        .execute(&mut txn.executor())
+        .await?;
+
+        txn.commit().await?;
+    }
+    Ok(())
+}
+
+struct MovementSeed<'a> {
+    id: Uuid,
+    name: &'a str,
+    inventory_records: &'a [InventoryRecordSeed<'a>],
+    activity: Option<&'a str>,
+    group_path: &'a str,
+}
+
+struct InventoryRecordSeed<'a> {
+    id: Uuid,
+    name: &'a str,
+    amount: f64,
+    kind: &'a str,
+}
+
+async fn seed_movements(ctx: &ContextWrapper, namespace: SeedNamespace) -> color_eyre::Result<()> {
+    for movement in data::MOVEMENTS {
+        let group_path = namespace.path(movement.group_path);
+        let group_id = group_id(ctx, &group_path).await?;
+
+        let mut txn = ctx.db.begin().await?;
+
+        let activity_id = if let Some(activity_title) = movement.activity {
+            let matches = sqlx::query_scalar!(
+                "select activity.id
+                 from activities activity
+                 inner join activity_hosts host on host.activity_id = activity.id
+                 inner join groups host_group on host_group.id = host.group_id
+                 inner join groups movement_group on movement_group.id = $2
+                 where (activity.title->>'en' = $1 or activity.title->>'sv' = $1)
+                   and host_group.path @> movement_group.path",
+                activity_title,
+                group_id,
+            )
+            .fetch_all(&mut txn.executor())
+            .await?;
+
+            match matches.as_slice() {
+                [activity_id] => Some(*activity_id),
+                [] => color_eyre::eyre::bail!(
+                    "no activity matches seeded movement activity title {activity_title:?}"
+                ),
+                _ => color_eyre::eyre::bail!(
+                    "expected one activity matching seeded movement activity title \
+                     {activity_title:?}, found {}",
+                    matches.len()
+                ),
+            }
+        } else {
+            None
+        };
+
+        let name = serde_json::json!({
+            "en": movement.name,
+            "sv": movement.name,
+        });
+
+        // A seeded movement ID is stable, so skip an existing movement to avoid
+        // applying its stock effects a second time when the seed is rerun.
+        let inserted_id = sqlx::query_scalar!(
+            "insert into stock_transactions (id, name, group_id, activity_id)
+             values ($1, $2, $3, $4)
+             on conflict (id) do nothing
+             returning id",
+            movement.id,
+            name,
+            group_id,
+            activity_id,
+        )
+        .fetch_optional(&mut txn.executor())
+        .await?;
+
+        if inserted_id.is_none() {
+            txn.rollback().await?;
+            continue;
+        }
+
+        for record in movement.inventory_records {
+            let product_ids = sqlx::query_scalar!(
+                "select id from products
+                 where group_id = $1
+                   and (name->>'en' = $2 or name->>'sv' = $2)",
+                group_id,
+                record.name,
+            )
+            .fetch_all(&mut txn.executor())
+            .await?;
+
+            let product_id = match product_ids.as_slice() {
+                [product_id] => *product_id,
+                [] => color_eyre::eyre::bail!(
+                    "no product named {:?} found in seeded movement group {:?}",
+                    record.name,
+                    group_path
+                ),
+                _ => color_eyre::eyre::bail!(
+                    "expected only one product named {:?} in the seed, found {}",
+                    record.name,
+                    product_ids.len()
+                ),
+            };
+
+            match record.kind {
+                "purchase" | "refund" | "sales" | "sales-refund" | "take-out" | "put-back"
+                | "balance" | "inventory" => {}
+                other => color_eyre::eyre::bail!(
+                    "unknown stock record kind {other:?} for product {:?}",
+                    record.name
+                ),
+            }
+
+            sqlx::query!(
+                "insert into stock_transaction_records
+                    (id, transaction_id, product_id, amount, kind)
+                 values ($1, $2, $3, $4::text::numeric, $5::text::stock_record_kind)",
+                record.id,
+                movement.id,
+                product_id,
+                format!("{:.6}", record.amount),
+                record.kind,
+            )
+            .execute(&mut txn.executor())
+            .await?;
+
+            apply_seed_stock_record(&mut txn, product_id, record.amount, record.kind).await?;
+        }
+
+        txn.commit().await?;
+    }
+
+    Ok(())
+}
+
+async fn apply_seed_stock_record(
+    txn: &mut bin_common::Transaction<'_>,
+    product_id: Uuid,
+    amount: f64,
+    kind: &str,
+) -> color_eyre::Result<()> {
+    // Match the admin endpoint: records can be fractional, but stock totals are integers.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "matches the admin stock endpoint's integer stock adjustment"
+    )]
+    let amount = amount.round() as i32;
+
+    match kind {
+        "purchase" | "put-back" => {
+            sqlx::query!(
+                "update products set stock_real = stock_real + $2 where id = $1",
+                product_id,
+                amount,
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
+        "refund" | "take-out" => {
+            sqlx::query!(
+                "update products set stock_real = stock_real - $2 where id = $1",
+                product_id,
+                amount,
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
+        "sales" => {
+            sqlx::query!(
+                "update products set sales_stock = sales_stock - $2
+                 where id = $1 and sales_stock is not null",
+                product_id,
+                amount,
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
+        "sales-refund" => {
+            sqlx::query!(
+                "update products set sales_stock = sales_stock + $2
+                 where id = $1 and sales_stock is not null",
+                product_id,
+                amount,
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
+        "inventory" => {
+            sqlx::query!(
+                "update products set stock_real = stock_real + $2 where id = $1",
+                product_id,
+                amount,
+            )
+            .execute(&mut txn.executor())
+            .await?;
+        }
+        "balance" => {} // This kind does not change a stock total.
+        other => color_eyre::eyre::bail!("unknown stock record kind {other:?}"),
+    }
+
+    Ok(())
+}
+
 async fn seed(ctx: &ContextWrapper, override_prod: bool) -> color_eyre::Result<()> {
     seed_image(ctx).await?;
     if ctx.debug.enabled || override_prod {
@@ -1178,7 +1444,11 @@ async fn seed(ctx: &ContextWrapper, override_prod: bool) -> color_eyre::Result<(
     seed_users(ctx).await?;
     if ctx.debug.enabled || override_prod {
         seed_activities(ctx, MAIN_NAMESPACE).await?;
+        seed_sales_devices(ctx, MAIN_NAMESPACE).await?;
         seed_products(ctx, MAIN_NAMESPACE).await?;
+        // Movements first so seeded sales can append to the activity's automatic movement.
+        seed_movements(ctx, MAIN_NAMESPACE).await?;
+        seed_purchases(ctx, MAIN_NAMESPACE).await?;
     }
     seed_activities(ctx, EXTERNAL_VALIDATION_NAMESPACE).await?;
     Ok(())
