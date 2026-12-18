@@ -28,6 +28,12 @@ with what order you start the services on.
 
 ## Local development
 
+Install the commit message hook once:
+
+```sh
+pnpx --yes husky
+```
+
 Start the shared infrastructure with:
 
 ```sh
