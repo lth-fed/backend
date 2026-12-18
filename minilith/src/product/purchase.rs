@@ -973,12 +973,14 @@ async fn check_missing_paid_reservation(
     Ok(())
 }
 
-/// Finds (creating it on first use) the automatic stock movement a group books the item sales of
-/// an activity in. Returns `None` for tickets and other non-item products, and for purchases made
-/// outside an activity.
+/// Finds the stock movement a group books the item sales of an activity in, creating one when the
+/// activity has none. Returns `None` for tickets and other non-item products, and for purchases
+/// made outside an activity.
 ///
-/// A movement holds records of that group's products only, and one activity may sell items of
-/// several groups, so the movement is keyed by both the activity and the product's group.
+/// Sales go into the activity's oldest movement of the group — the take-out it is invoiced against
+/// — so the movement's records reconcile (`take-out − sold − put-back − … = 0`). A movement holds
+/// records of that group's products only, and one activity may sell items of several groups, so
+/// the movement is keyed by both the activity and the product's group.
 async fn automatic_activity_movement(
     txn: &mut Transaction<'_>,
     product_id: Uuid,
@@ -1000,7 +1002,19 @@ async fn automatic_activity_movement(
         return Ok(None);
     }
     let group_id = row.group_id;
-    // Deterministic id so every sale for the activity and group lands in the same movement.
+    let existing = sqlx::query_scalar!(
+        "select id from stock_transactions
+        where activity_id = $1 and group_id = $2
+        order by time, id limit 1",
+        activity_id,
+        group_id,
+    )
+    .fetch_optional(&mut txn.executor())
+    .await?;
+    if let Some(transaction_id) = existing {
+        return Ok(Some(transaction_id));
+    }
+    // Deterministic id so concurrent first sales for the activity and group land in one movement.
     let transaction_id = Uuid::from_u128(activity_id.as_u128() ^ group_id.as_u128());
     sqlx::query!(
         "insert into stock_transactions (id, name, group_id, activity_id)
@@ -1019,10 +1033,10 @@ async fn automatic_activity_movement(
     Ok(Some(transaction_id))
 }
 
-/// App and counter sales of an item for an activity are appended to one automatic stock movement
-/// per activity and product group. The available stock was already claimed by the reservation, so
-/// the record is only written for the stock report/reconciliation and does not adjust the product
-/// again.
+/// App and counter sales of an item for an activity are appended to that activity's stock
+/// movement (see [`automatic_activity_movement`]). The available stock was already claimed by the
+/// reservation, so the record is only written for the stock report/reconciliation and does not
+/// adjust the product again.
 pub(super) async fn record_automatic_activity_sale(
     txn: &mut Transaction<'_>,
     product_id: Uuid,
