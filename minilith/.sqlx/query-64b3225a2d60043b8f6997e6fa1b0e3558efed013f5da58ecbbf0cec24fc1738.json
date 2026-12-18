@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                transaction.id,\n                transaction.name as \"name!: DIS\",\n                transaction.activity_id,\n                transaction.time,\n                record.kind::text as \"kind!\",\n                coalesce(sum(case record.kind\n                    when 'purchase' then record.amount\n                    when 'put-back' then record.amount\n                    when 'inventory' then record.amount\n                    when 'sales-refund' then record.amount\n                    when 'refund' then -record.amount\n                    when 'take-out' then -record.amount\n                    when 'sales' then -record.amount\n                    else 0\n                end), 0)::float8 as \"delta!\"\n            from stock_transaction_records record\n            inner join stock_transactions transaction on transaction.id = record.transaction_id\n            where record.product_id = $1\n            group by transaction.id, record.kind\n            order by transaction.time, transaction.id, record.kind",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 2,
+        "name": "activity_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "delta!",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "64b3225a2d60043b8f6997e6fa1b0e3558efed013f5da58ecbbf0cec24fc1738"
+}

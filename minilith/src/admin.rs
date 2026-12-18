@@ -385,6 +385,20 @@ pub(crate) enum StockRecordKind {
 }
 
 impl StockRecordKind {
+    fn from_db(kind: &str) -> Option<Self> {
+        Some(match kind {
+            "purchase" => Self::Purchase,
+            "refund" => Self::Refund,
+            "sales" => Self::Sales,
+            "sales-refund" => Self::SalesRefund,
+            "take-out" => Self::TakeOut,
+            "put-back" => Self::PutBack,
+            "balance" => Self::Balance,
+            "inventory" => Self::Inventory,
+            _ => return None,
+        })
+    }
+
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Purchase => "purchase",
@@ -442,10 +456,25 @@ struct PutStockTransaction {
     records: Vec<PutStockRecord>,
 }
 
+/// One stock movement's effect on a product, oldest first.
 #[derive(Object)]
-struct StockPoint {
+struct StockHistoryMovement {
+    id: Uuid,
+    name: InternationalizedString,
+    activity_id: Option<Uuid>,
     time: OffsetDateTime,
-    stock_real: i32,
+    changes: Vec<StockHistoryChange>,
+}
+
+/// Net signed change of one record kind within a movement.
+#[derive(Object)]
+struct StockHistoryChange {
+    kind: StockRecordKind,
+    /// Signed change to the stock level the kind moves: positive adds, negative removes.
+    /// `purchase`/`put-back`/`inventory` move `stock_real` up, `refund`/`take-out` move it
+    /// down; `sales`/`sales-refund` move `sales_stock` down/up. `balance` moves neither
+    /// (the loss is accounted inside the `take-out`), so its delta is 0.
+    delta: f64,
 }
 
 #[derive(Object)]
@@ -2368,55 +2397,68 @@ impl Router {
         ))
     }
 
-    /// The physical stock of one product over time, reconstructed from the group's stock
-    /// movements. The last point equals the product's current `stock_real`.
+    /// Every stock movement that touched one product, oldest first, with the signed change
+    /// it made per record kind. Accumulating the `stock_real` kinds gives the product's
+    /// physical stock over time.
     ///
     /// # Errors
     ///
     /// AUTH, DB.
-    #[oai(path = "/groups/:group_id/stock-history", method = "get")]
-    async fn get_stock_history(
+    #[oai(path = "/products/:id/stock-history", method = "get")]
+    async fn get_product_stock_history(
         &self,
         user: User,
-        Path(group_id): Path<Uuid>,
-        Query(product_id): Query<Uuid>,
-    ) -> MinilithResult<Json<Vec<StockPoint>>> {
-        check_direct_adminship(&self.db, user.get_id(), group_id).await?;
+        Path(id): Path<Uuid>,
+    ) -> MinilithResult<Json<Vec<StockHistoryMovement>>> {
+        check_product_adminship(&self.db, user.get_id(), id).await?;
         let rows = sqlx::query!(
             r#"select
+                transaction.id,
+                transaction.name as "name!: DIS",
+                transaction.activity_id,
                 transaction.time,
+                record.kind::text as "kind!",
                 coalesce(sum(case record.kind
                     when 'purchase' then record.amount
                     when 'put-back' then record.amount
                     when 'inventory' then record.amount
+                    when 'sales-refund' then record.amount
                     when 'refund' then -record.amount
                     when 'take-out' then -record.amount
+                    when 'sales' then -record.amount
                     else 0
                 end), 0)::float8 as "delta!"
             from stock_transaction_records record
             inner join stock_transactions transaction on transaction.id = record.transaction_id
-            where transaction.group_id = $1 and record.product_id = $2
-            group by transaction.id, transaction.time
-            order by transaction.time, transaction.id"#,
-            group_id,
-            product_id,
+            where record.product_id = $1
+            group by transaction.id, record.kind
+            order by transaction.time, transaction.id, record.kind"#,
+            id,
         )
         .fetch_all(&self.db)
         .await?;
-        let mut value = 0.0_f64;
-        let mut points = Vec::with_capacity(rows.len());
+        let mut movements: Vec<StockHistoryMovement> = Vec::new();
         for row in rows {
-            value += row.delta;
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "stock counts are whole units and bounded by the column type"
-            )]
-            points.push(StockPoint {
-                time: row.time,
-                stock_real: value.round() as i32,
-            });
+            let Some(kind) = StockRecordKind::from_db(&row.kind) else {
+                continue;
+            };
+            let change = StockHistoryChange {
+                kind,
+                delta: row.delta,
+            };
+            if let Some(last) = movements.last_mut().filter(|last| last.id == row.id) {
+                last.changes.push(change);
+            } else {
+                movements.push(StockHistoryMovement {
+                    id: row.id,
+                    name: row.name.0,
+                    activity_id: row.activity_id,
+                    time: row.time,
+                    changes: vec![change],
+                });
+            }
         }
-        Ok(Json(points))
+        Ok(Json(movements))
     }
 
     /// Current stock levels of the group's item products.
@@ -2513,16 +2555,8 @@ impl Router {
         .await?;
         let mut by_transaction = HashMap::<Uuid, Vec<StockRecord>>::new();
         for row in records {
-            let kind = match row.kind.as_str() {
-                "purchase" => StockRecordKind::Purchase,
-                "refund" => StockRecordKind::Refund,
-                "sales" => StockRecordKind::Sales,
-                "sales-refund" => StockRecordKind::SalesRefund,
-                "take-out" => StockRecordKind::TakeOut,
-                "put-back" => StockRecordKind::PutBack,
-                "balance" => StockRecordKind::Balance,
-                "inventory" => StockRecordKind::Inventory,
-                _ => continue,
+            let Some(kind) = StockRecordKind::from_db(&row.kind) else {
+                continue;
             };
             by_transaction
                 .entry(row.transaction_id)
