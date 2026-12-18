@@ -10,15 +10,15 @@ create table stock_transactions (
 
 create type stock_record_kind as enum (
     -- us buying from a supplier / returning to the supplier: the physical stock in the store
-    'purchase', 'refund',
-    -- a consumer buying / returning at the counter: what is still available to sell
-    'sales', 'sales-refund',
+    'purchase', 'supplier-return',
+    -- automatic reconciliation of stock sold at an activity (moves no stock level)
+    'sold', 'sold-refund',
     -- moving stock between the store and an activity
     'take-out', 'put-back',
-    -- losses entered by hand (spillage, a voided bottle)
-    'balance',
+    -- hand-entered losses of physical stock (spillage, a voided bottle)
+    'loss',
     -- signed adjustment from a stocktake: positive when more was counted than the books said
-    'inventory'
+    'stocktake'
 );
 create table stock_transaction_records (
     id uuid primary key,

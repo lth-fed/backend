@@ -62,7 +62,7 @@ from news
 inner join groups on groups.id = news.target_group_id;
 
 -- Signed effect of every stock record on the product's physical stock. `purchase`, `put-back` and
--- `inventory` add units, `refund`, `take-out` and `balance` remove them; `sales`/`sales-refund`
+-- `stocktake` add units, `supplier-return`, `take-out` and `loss` remove them; `sold`/`sold-refund`
 -- only reconcile stock handed out to an activity against what was sold, so they move nothing.
 create view stock_record_deltas as
 select
@@ -74,10 +74,10 @@ select
     case record.kind
         when 'purchase' then record.amount
         when 'put-back' then record.amount
-        when 'inventory' then record.amount
-        when 'refund' then -record.amount
+        when 'stocktake' then record.amount
+        when 'supplier-return' then -record.amount
         when 'take-out' then -record.amount
-        when 'balance' then -record.amount
+        when 'loss' then -record.amount
         else 0
     end::numeric as delta
 from stock_transaction_records record;

@@ -39,6 +39,19 @@
     format_currency(ware.amount / 100),
   )
 })
+#let wares-excl = data.wares.fold(0, (acc, ware) => acc + ware.amount / 100 / ware.tax)
+#let wares-incl = data.wares.fold(0, (acc, ware) => acc + ware.amount / 100)
+// The refund inherits the order's effective VAT rate (the wares mix).
+#let effective-tax = if wares-excl != 0 { wares-incl / wares-excl } else { 1 }
+#let refund-total = if data.refund_amount != none { data.refund_amount / 100 } else { 0 }
+#let rows = if data.refund_amount != none {
+  wares + ((
+    if sv [Återbetalning] else [Refund],
+    [#str(calc.round((effective-tax - 1) * 100, digits: 2))%],
+    format_currency(-refund-total / effective-tax),
+    format_currency(-refund-total),
+  ),)
+} else { wares }
 
 #grid(
   columns: (1fr, auto),
@@ -50,10 +63,7 @@
     #if sv [Betalsätt] else [Payment provider]: #data.provider \
     #if sv [Betalreferens] else [Payment reference]: #data.payment_reference \
     #if data.refund_reference != none [#if sv [Returreferens] else [Refund reference]: #data.refund_reference] \
-    #if data.refund_amount != none [
-      #if sv [Återbetalt belopp] else [Refunded amount]: #format_currency(-data.refund_amount / 100) \
-      #if data.refund_date != none [#if sv [Återbetalningsdatum] else [Refund date]: #data.refund_date]
-    ] \
+    #if data.refund_date != none [#if sv [Återbetalningsdatum] else [Refund date]: #data.refund_date] \
 
     #if data.customer_name != none [
       #if sv [Kund] else [Customer]: #data.customer_name
@@ -80,11 +90,11 @@
     if sv [Belopp exkl. moms] else [Cost (excl. VAT)], tbl-vline(), if sv [Belopp inkl. moms] else [Cost (incl. VAT)],
   ),
   table.hline(),
-  ..wares.flatten(),
+  ..rows.flatten(),
   table.hline(),
   if sv [Total] else [Total], [],
-  format_currency(data.wares.fold(0, (acc, ware) => acc + ware.amount / 100 / ware.tax)),
-  format_currency(data.wares.fold(0, (acc, ware) => acc + ware.amount / 100)),
+  format_currency(wares-excl - refund-total / effective-tax),
+  format_currency(wares-incl - refund-total),
 ))
 
 #align(bottom)[

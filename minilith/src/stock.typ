@@ -19,10 +19,10 @@
   if kind == "take-out" [#if sv [Uttag] else [Take-out]]
   else if kind == "put-back" [#if sv [Återläggning] else [Put-back]]
   else if kind == "purchase" [#if sv [Inköp] else [Purchase]]
-  else if kind == "refund" [#if sv [Retur till leverantör] else [Supplier return]]
-  else if kind == "sales" [#if sv [Försäljning] else [Sale]]
-  else if kind == "sales-refund" [#if sv [Återbetalning] else [Sale refund]]
-  else if kind == "inventory" [#if sv [Inventering] else [Stocktake]]
+  else if kind == "supplier-return" [#if sv [Retur till leverantör] else [Supplier return]]
+  else if kind == "sold" [#if sv [Försäljning] else [Sale]]
+  else if kind == "sold-refund" [#if sv [Återbetalning] else [Sale refund]]
+  else if kind == "stocktake" [#if sv [Inventering] else [Stocktake]]
   else [#if sv [Svinn] else [Loss]]
 }
 

@@ -1218,7 +1218,7 @@ async fn seed_purchases(ctx: &ContextWrapper, namespace: SeedNamespace) -> color
         .await?;
         sqlx::query!(
             "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)
-             values ($1, $2, $3, 1::numeric, 'sales'::stock_record_kind)",
+             values ($1, $2, $3, 1::numeric, 'sold'::stock_record_kind)",
             sale_record_id,
             sale_transaction_id,
             product_id,
@@ -1334,8 +1334,8 @@ async fn seed_movements(ctx: &ContextWrapper, namespace: SeedNamespace) -> color
             };
 
             match record.kind {
-                "purchase" | "refund" | "sales" | "sales-refund" | "take-out" | "put-back"
-                | "balance" | "inventory" => {}
+                "purchase" | "supplier-return" | "sold" | "sold-refund" | "take-out" | "put-back"
+                | "loss" | "stocktake" => {}
                 other => color_eyre::eyre::bail!(
                     "unknown stock record kind {other:?} for product {:?}",
                     record.name

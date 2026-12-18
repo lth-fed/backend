@@ -1048,7 +1048,7 @@ pub(super) async fn record_automatic_activity_sale(
     };
     sqlx::query!(
         "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)
-        values (uuidv4(), $1, $2, 1::numeric, 'sales'::stock_record_kind)",
+        values (uuidv4(), $1, $2, 1::numeric, 'sold'::stock_record_kind)",
         transaction_id,
         product_id,
     )
@@ -1085,7 +1085,7 @@ pub(super) async fn record_automatic_activity_refund(
     };
     sqlx::query!(
         "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)
-        values ($1, $2, $3, 1::numeric, 'sales-refund'::stock_record_kind)
+        values ($1, $2, $3, 1::numeric, 'sold-refund'::stock_record_kind)
         on conflict (id) do nothing",
         purchase_id,
         transaction_id,

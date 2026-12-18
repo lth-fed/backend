@@ -367,34 +367,37 @@ struct RefundPurchase {
 pub(crate) enum StockRecordKind {
     #[oai(rename = "purchase")]
     Purchase,
-    #[oai(rename = "refund")]
-    Refund,
-    #[oai(rename = "sales")]
-    Sales,
-    #[oai(rename = "sales-refund")]
-    SalesRefund,
+    /// Us returning stock to a supplier (not a customer refund).
+    #[oai(rename = "supplier-return")]
+    SupplierReturn,
+    /// Automatic reconciliation record for a sale at an activity.
+    #[oai(rename = "sold")]
+    Sold,
+    #[oai(rename = "sold-refund")]
+    SoldRefund,
     #[oai(rename = "take-out")]
     TakeOut,
     #[oai(rename = "put-back")]
     PutBack,
-    #[oai(rename = "balance")]
-    Balance,
+    /// Hand-entered loss of physical stock (spillage, a voided bottle).
+    #[oai(rename = "loss")]
+    Loss,
     /// A stocktake: the counted level minus the booked level. Signed, so it can go either way.
-    #[oai(rename = "inventory")]
-    Inventory,
+    #[oai(rename = "stocktake")]
+    Stocktake,
 }
 
 impl StockRecordKind {
     fn from_db(kind: &str) -> Option<Self> {
         Some(match kind {
             "purchase" => Self::Purchase,
-            "refund" => Self::Refund,
-            "sales" => Self::Sales,
-            "sales-refund" => Self::SalesRefund,
+            "supplier-return" => Self::SupplierReturn,
+            "sold" => Self::Sold,
+            "sold-refund" => Self::SoldRefund,
             "take-out" => Self::TakeOut,
             "put-back" => Self::PutBack,
-            "balance" => Self::Balance,
-            "inventory" => Self::Inventory,
+            "loss" => Self::Loss,
+            "stocktake" => Self::Stocktake,
             _ => return None,
         })
     }
@@ -402,13 +405,13 @@ impl StockRecordKind {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Purchase => "purchase",
-            Self::Refund => "refund",
-            Self::Sales => "sales",
-            Self::SalesRefund => "sales-refund",
+            Self::SupplierReturn => "supplier-return",
+            Self::Sold => "sold",
+            Self::SoldRefund => "sold-refund",
             Self::TakeOut => "take-out",
             Self::PutBack => "put-back",
-            Self::Balance => "balance",
-            Self::Inventory => "inventory",
+            Self::Loss => "loss",
+            Self::Stocktake => "stocktake",
         }
     }
 }
@@ -473,8 +476,8 @@ struct StockHistoryMovement {
 struct StockHistoryChange {
     kind: StockRecordKind,
     /// Signed change to the product's physical stock: positive adds, negative removes.
-    /// `purchase`/`put-back`/`inventory` add, `refund`/`take-out`/`balance` remove;
-    /// `sales`/`sales-refund` are activity reconciliation only and have delta 0.
+    /// `purchase`/`put-back`/`stocktake` add, `supplier-return`/`take-out`/`loss` remove;
+    /// `sold`/`sold-refund` are activity reconciliation only and have delta 0.
     delta: f64,
 }
 
@@ -2607,7 +2610,7 @@ impl Router {
         for line in lines {
             sqlx::query!(
                 "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)
-                values (uuidv4(), $1, $2, $3::text::numeric, 'inventory')",
+                values (uuidv4(), $1, $2, $3::text::numeric, 'stocktake')",
                 transaction_id,
                 line.id,
                 format!("{:.6}", -line.stock_real),
@@ -2784,7 +2787,7 @@ impl Router {
                 select record.product_id,
                     sum(case
                         when record.kind = 'purchase' then record.amount
-                        when record.kind = 'refund' then -record.amount
+                        when record.kind = 'supplier-return' then -record.amount
                         else 0
                     end) as total
                 from stock_transaction_records record

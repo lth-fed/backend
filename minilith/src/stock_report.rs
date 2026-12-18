@@ -32,11 +32,11 @@ fn static_kind(kind: &str) -> &'static str {
         "take-out" => "take-out",
         "put-back" => "put-back",
         "purchase" => "purchase",
-        "refund" => "refund",
-        "sales" => "sales",
-        "sales-refund" => "sales-refund",
-        "inventory" => "inventory",
-        _ => "balance",
+        "supplier-return" => "supplier-return",
+        "sold" => "sold",
+        "sold-refund" => "sold-refund",
+        "stocktake" => "stocktake",
+        _ => "loss",
     }
 }
 
@@ -170,7 +170,7 @@ pub(crate) async fn generate_stock_report(
         let signed = match row.kind.as_str() {
             // Everything that removes stock from the group: handed to an activity, sold, or
             // returned to the supplier.
-            "take-out" | "sales" | "refund" | "balance" => -row.amount,
+            "take-out" | "sold" | "supplier-return" | "loss" => -row.amount,
             _ => row.amount,
         };
         entry.0 += signed;
