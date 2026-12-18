@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select addon.id, addon.name as \"name!: DIS\", addon.multiple_alternatives,\n            addon.has_text_field, addon.required\n        from product_addon_links link\n        inner join product_addons addon on addon.id = link.addon_id\n        where link.product_id = $1\n        order by addon.idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 2,
+        "name": "multiple_alternatives",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "has_text_field",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "required",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "78b0d6ab5ac087565e17ed39db28668abdd493ffce112336ab80afb88843b04c"
+}

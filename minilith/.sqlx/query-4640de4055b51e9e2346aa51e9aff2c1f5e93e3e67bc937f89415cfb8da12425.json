@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select kind::text as \"kind!\", group_id from products where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "group_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "4640de4055b51e9e2346aa51e9aff2c1f5e93e3e67bc937f89415cfb8da12425"
+}

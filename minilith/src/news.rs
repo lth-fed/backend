@@ -12,7 +12,6 @@ use minilith_errors::MinilithErrorOptionExt as _;
 use poem_openapi::param::Path;
 use poem_openapi::payload::Json;
 use poem_openapi::{Object, OpenApi};
-use sqlx::Row as _;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -229,10 +228,6 @@ impl std::ops::Deref for AdminRouter {
     }
 }
 
-fn dis(value: serde_json::Value) -> IS {
-    serde_json::from_value(value).unwrap_or_else(|_| IS(HashMap::new()))
-}
-
 /// Makes sure the caller directly administers the group that owns the news post.
 async fn check_news_access(
     db: &bin_common::PgPool,
@@ -252,172 +247,129 @@ async fn visible_tags(
     db: impl sqlx::PgExecutor<'_>,
     group_id: Uuid,
 ) -> MinilithResult<Vec<AdminNewsTag>> {
-    let rows = sqlx::query(
-        r#"select tag.id, tag.creator_id, creator.path::text as "creator_path",
-            tag.title as "title"
+    let rows = sqlx::query!(
+        r#"select tag.id, tag.creator_id, creator.path::text as "creator_path!",
+            tag.title as "title!: DIS"
         from news_tags tag
         inner join groups creator on creator.id = tag.creator_id
         inner join groups target on target.id = $1
         where creator.path @> target.path
         order by tag.title->>'en'"#,
+        group_id,
     )
-    .bind(group_id)
     .fetch_all(db)
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            let title = row.try_get::<serde_json::Value, _>("title")?;
-            Ok(AdminNewsTag {
-                id: row.try_get("id")?,
-                creator_id: row.try_get("creator_id")?,
-                creator_path: row.try_get("creator_path")?,
-                title: dis(title),
-            })
+    Ok(rows
+        .into_iter()
+        .map(|row| AdminNewsTag {
+            id: row.id,
+            creator_id: row.creator_id,
+            creator_path: row.creator_path,
+            title: row.title.0,
         })
-        .collect::<Result<Vec<_>, sqlx::Error>>()
-        .map_err(Into::into)
+        .collect())
 }
 
-fn app_news_summary(row: &sqlx::postgres::PgRow) -> MinilithResult<AppNewsSummary> {
-    Ok(AppNewsSummary {
-        id: row.try_get("id")?,
-        group_id: row.try_get("group_id")?,
-        group_path: row.try_get("group_path")?,
-        group_name: dis(row.try_get("group_name")?),
-        title: dis(row.try_get("title")?),
-        content: dis(row.try_get("content")?),
-        published_at: row.try_get("published_at")?,
-        has_questionnaire: row.try_get("has_questionnaire")?,
-    })
+// `admin_news_summaries`/`app_news_summaries` rows are selected with the same columns in the
+// detail and list queries; these build the API types from either row.
+macro_rules! admin_news_summary {
+    ($row:ident) => {
+        AdminNewsSummary {
+            id: $row.id,
+            group_id: $row.group_id,
+            group_path: $row.group_path,
+            group_name: $row.group_name.0,
+            title: $row.title.0,
+            content: $row.content.0,
+            published_at: $row.published_at,
+            sent: $row.sent,
+            n_sent: $row.n_sent,
+            n_opened: $row.n_opened,
+            n_dismissed: $row.n_dismissed,
+            has_questionnaire: $row.has_questionnaire,
+            responses: $row.responses,
+        }
+    };
 }
 
-fn news_summary(row: &sqlx::postgres::PgRow) -> MinilithResult<AdminNewsSummary> {
-    Ok(AdminNewsSummary {
-        id: row.try_get("id")?,
-        group_id: row.try_get("group_id")?,
-        group_path: row.try_get("group_path")?,
-        group_name: dis(row.try_get("group_name")?),
-        title: dis(row.try_get("title")?),
-        content: dis(row.try_get("content")?),
-        published_at: row.try_get("published_at")?,
-        sent: row.try_get("sent")?,
-        n_sent: row.try_get("n_sent")?,
-        n_opened: row.try_get("n_opened")?,
-        n_dismissed: row.try_get("n_dismissed")?,
-        has_questionnaire: row.try_get("has_questionnaire")?,
-        responses: row.try_get("responses")?,
-    })
+macro_rules! app_news_summary {
+    ($row:ident) => {
+        AppNewsSummary {
+            id: $row.id,
+            group_id: $row.group_id,
+            group_path: $row.group_path,
+            group_name: $row.group_name.0,
+            title: $row.title.0,
+            content: $row.content.0,
+            published_at: $row.published_at,
+            has_questionnaire: $row.has_questionnaire,
+        }
+    };
 }
-
-const SUMMARY_COLUMNS: &str = r#"
-    news.id as "id",
-    news.target_group_id as "group_id",
-    groups.path::text as "group_path",
-    groups.name as "group_name",
-    news.title as "title",
-    news.content as "content",
-    news.published_at as "published_at",
-    coalesce(notification.sent, false) as "sent",
-    coalesce(stats.n_sent, 0) as "n_sent",
-    coalesce(stats.n_opened, 0) as "n_opened",
-    coalesce(stats.n_dismissed, 0) as "n_dismissed",
-    news.questionnaire_product is not null as "has_questionnaire",
-    coalesce((select count(*) from purchases
-        where purchases.product_id = news.questionnaire_product), 0)::bigint as "responses"
-"#;
-
-const SUMMARY_JOINS: &str = "
-    inner join groups on groups.id = news.target_group_id
-    left join news_push_notifications link on link.news_id = news.id
-    left join push_notifications notification on notification.id = link.notification_id
-    left join notification_stats stats on stats.notification_id = notification.id
-";
-
-/// Public news columns for app clients. Deliberately excludes notification and questionnaire
-/// statistics.
-const APP_SUMMARY_COLUMNS: &str = r#"
-    news.id as "id",
-    news.target_group_id as "group_id",
-    groups.path::text as "group_path",
-    groups.name as "group_name",
-    news.title as "title",
-    news.content as "content",
-    news.published_at as "published_at",
-    news.questionnaire_product as "questionnaire_product?",
-    news.questionnaire_product is not null as "has_questionnaire"
-"#;
-
-const APP_SUMMARY_JOINS: &str = "
-    inner join groups on groups.id = news.target_group_id
-";
 
 async fn load_questionnaire_parts(
     db: &bin_common::PgPool,
     product_id: Uuid,
 ) -> MinilithResult<Option<(IS, Vec<AppQuestion>)>> {
-    let Some(product) = sqlx::query("select name from products where id = $1")
-        .bind(product_id)
-        .fetch_optional(db)
-        .await?
+    let Some(product) = sqlx::query!(
+        r#"select name as "name!: DIS" from products where id = $1"#,
+        product_id,
+    )
+    .fetch_optional(db)
+    .await?
     else {
         return Ok(None);
     };
 
-    let addons = sqlx::query(
-        r#"select addon.id, addon.name as "name", addon.multiple_alternatives,
+    let addons = sqlx::query!(
+        r#"select addon.id, addon.name as "name!: DIS", addon.multiple_alternatives,
             addon.has_text_field, addon.required
         from product_addon_links link
         inner join product_addons addon on addon.id = link.addon_id
         where link.product_id = $1
         order by addon.idx"#,
+        product_id,
     )
-    .bind(product_id)
     .fetch_all(db)
     .await?;
 
-    let option_rows = sqlx::query(
-        r#"select option.id, option.product_addon_id, option.idx, option.name as "name"
+    let option_rows = sqlx::query!(
+        r#"select option.id, option.product_addon_id, option.idx, option.name as "name!: DIS"
         from product_addon_links link
         inner join product_addons addon on addon.id = link.addon_id
         inner join product_addon_options option on option.product_addon_id = addon.id
         where link.product_id = $1
         order by option.product_addon_id, option.idx"#,
+        product_id,
     )
-    .bind(product_id)
     .fetch_all(db)
     .await?;
 
     let mut options: HashMap<Uuid, Vec<AppQuestionOption>> = HashMap::new();
     for row in option_rows {
-        let name: serde_json::Value = row.try_get("name")?;
         options
-            .entry(row.try_get("product_addon_id")?)
+            .entry(row.product_addon_id)
             .or_default()
             .push(AppQuestionOption {
-                id: row.try_get("id")?,
-                idx: row.try_get("idx")?,
-                name: dis(name),
+                id: row.id,
+                idx: row.idx,
+                name: row.name.0,
             });
     }
 
     let questions = addons
         .into_iter()
-        .map(|row| {
-            let id: Uuid = row.try_get("id")?;
-            let name: serde_json::Value = row.try_get("name")?;
-            Ok(AppQuestion {
-                id,
-                name: dis(name),
-                multiple_alternatives: row.try_get("multiple_alternatives")?,
-                has_text_field: row.try_get("has_text_field")?,
-                required: row.try_get("required")?,
-                options: options.remove(&id).unwrap_or_default(),
-            })
+        .map(|row| AppQuestion {
+            id: row.id,
+            name: row.name.0,
+            multiple_alternatives: row.multiple_alternatives,
+            has_text_field: row.has_text_field,
+            required: row.required,
+            options: options.remove(&row.id).unwrap_or_default(),
         })
-        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        .collect();
 
-    let title: serde_json::Value = product.try_get("name")?;
-    Ok(Some((dis(title), questions)))
+    Ok(Some((product.name.0, questions)))
 }
 
 #[allow(
@@ -433,35 +385,32 @@ async fn load_questionnaire(
         return Ok(None);
     };
 
-    let answers = sqlx::query(
-        "select addon.addon_id,
+    let answers = sqlx::query!(
+        "select purchased.addon_id,
             purchased.selected_options,
             purchased.selected_text
         from purchases purchase
         inner join purchased_product_addons purchased on purchased.purchase_id = purchase.id
         where purchase.product_id = $1",
+        product_id,
     )
-    .bind(product_id)
     .fetch_all(db)
     .await?;
 
-    let responses = sqlx::query_scalar::<_, i64>(
-        "select count(*)::bigint from purchases where product_id = $1",
+    let responses = sqlx::query_scalar!(
+        "select count(*)::bigint as \"count!\" from purchases where product_id = $1",
+        product_id,
     )
-    .bind(product_id)
     .fetch_one(db)
     .await?;
 
     let mut per_addon: HashMap<Uuid, Vec<(Vec<i32>, String)>> = HashMap::new();
     for row in answers {
-        per_addon
-            .entry(row.try_get("addon_id")?)
-            .or_default()
-            .push((
-                row.try_get("selected_options")?,
-                ctx.decrypt_addon_text(row.try_get("selected_text")?)
-                    .wrap_err_encryption("questionnaire answer")?,
-            ));
+        per_addon.entry(row.addon_id).or_default().push((
+            row.selected_options,
+            ctx.decrypt_addon_text(row.selected_text)
+                .wrap_err_encryption("questionnaire answer")?,
+        ));
     }
 
     let questions = parts
@@ -533,41 +482,55 @@ async fn load_app_questionnaire(
 }
 
 async fn load_news_tags(db: &bin_common::PgPool, news_id: Uuid) -> MinilithResult<Vec<NewsTagRow>> {
-    sqlx::query(
-        r#"select tag.id, tag.creator_id, creator.path::text as "creator_path", tag.title as "title"
+    let rows = sqlx::query!(
+        r#"select tag.id, tag.creator_id, creator.path::text as "creator_path!",
+            tag.title as "title!: DIS"
         from news_assigned_tags assigned
         inner join news_tags tag on tag.id = assigned.tag_id
         inner join groups creator on creator.id = tag.creator_id
         where assigned.news_id = $1
         order by tag.title->>'en'"#,
+        news_id,
     )
-    .bind(news_id)
     .fetch_all(db)
-    .await?
-    .into_iter()
-    .map(|row| {
-        let title: serde_json::Value = row.try_get("title")?;
-        Ok(NewsTagRow {
-            id: row.try_get("id")?,
-            creator_id: row.try_get("creator_id")?,
-            creator_path: row.try_get("creator_path")?,
-            title: dis(title),
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| NewsTagRow {
+            id: row.id,
+            creator_id: row.creator_id,
+            creator_path: row.creator_path,
+            title: row.title.0,
         })
-    })
-    .collect::<Result<Vec<_>, sqlx::Error>>()
-    .map_err(Into::into)
+        .collect())
 }
 
 async fn load_news(ctx: &ContextWrapper, id: Uuid) -> MinilithResult<AdminNews> {
     let db = &ctx.db;
-    let row = sqlx::query(&format!(
-        "select {SUMMARY_COLUMNS} from news {SUMMARY_JOINS} where news.id = $1"
-    ))
-    .bind(id)
+    let row = sqlx::query!(
+        r#"select
+            id as "id!",
+            group_id as "group_id!",
+            group_path as "group_path!",
+            group_name as "group_name!: DIS",
+            title as "title!: DIS",
+            content as "content!: DIS",
+            published_at as "published_at!",
+            sent as "sent!",
+            n_sent as "n_sent!",
+            n_opened as "n_opened!",
+            n_dismissed as "n_dismissed!",
+            has_questionnaire as "has_questionnaire!",
+            responses as "responses!",
+            questionnaire_product
+        from admin_news_summaries
+        where id = $1"#,
+        id,
+    )
     .fetch_optional(db)
     .await?
     .wrap_err_not_found()?;
-    let summary = news_summary(&row)?;
+    let summary = admin_news_summary!(row);
     let tags = load_news_tags(db, id)
         .await?
         .into_iter()
@@ -579,7 +542,7 @@ async fn load_news(ctx: &ContextWrapper, id: Uuid) -> MinilithResult<AdminNews> 
         })
         .collect();
 
-    let questionnaire = match row.try_get::<Option<Uuid>, _>("questionnaire_product")? {
+    let questionnaire = match row.questionnaire_product {
         Some(product_id) => load_questionnaire(ctx, product_id).await?,
         None => None,
     };
@@ -591,24 +554,26 @@ async fn load_news(ctx: &ContextWrapper, id: Uuid) -> MinilithResult<AdminNews> 
 }
 
 async fn load_app_news(db: &bin_common::PgPool, id: Uuid) -> MinilithResult<AppNews> {
-    let row = sqlx::query(&format!(
-        "select {APP_SUMMARY_COLUMNS} from news {APP_SUMMARY_JOINS} where news.id = $1"
-    ))
-    .bind(id)
+    let row = sqlx::query!(
+        r#"select
+            id as "id!",
+            group_id as "group_id!",
+            group_path as "group_path!",
+            group_name as "group_name!: DIS",
+            title as "title!: DIS",
+            content as "content!: DIS",
+            published_at as "published_at!",
+            has_questionnaire as "has_questionnaire!",
+            questionnaire_product
+        from app_news_summaries
+        where id = $1"#,
+        id,
+    )
     .fetch_optional(db)
     .await?
     .wrap_err_not_found()?;
-    let summary = AppNewsSummary {
-        id: row.try_get("id")?,
-        group_id: row.try_get("group_id")?,
-        group_path: row.try_get("group_path")?,
-        group_name: dis(row.try_get("group_name")?),
-        title: dis(row.try_get("title")?),
-        content: dis(row.try_get("content")?),
-        published_at: row.try_get("published_at")?,
-        has_questionnaire: row.try_get("has_questionnaire")?,
-    };
-    let questionnaire_product: Option<Uuid> = row.try_get("questionnaire_product")?;
+    let summary = app_news_summary!(row);
+    let questionnaire_product = row.questionnaire_product;
     let tags = load_news_tags(db, id)
         .await?
         .into_iter()
@@ -642,18 +607,32 @@ impl AdminRouter {
         #[oai(name = "group_id")] group_id: poem_openapi::param::Query<Uuid>,
     ) -> MinilithResult<Json<Vec<AdminNewsSummary>>> {
         check_direct_adminship(&self.db, user.get_id(), group_id.0).await?;
-        let rows = sqlx::query(&format!(
-            "select {SUMMARY_COLUMNS} from news {SUMMARY_JOINS}
-            where news.target_group_id = $1
-            order by news.published_at desc, news.id"
-        ))
-        .bind(group_id.0)
+        let rows = sqlx::query!(
+            r#"select
+                id as "id!",
+                group_id as "group_id!",
+                group_path as "group_path!",
+                group_name as "group_name!: DIS",
+                title as "title!: DIS",
+                content as "content!: DIS",
+                published_at as "published_at!",
+                sent as "sent!",
+                n_sent as "n_sent!",
+                n_opened as "n_opened!",
+                n_dismissed as "n_dismissed!",
+                has_questionnaire as "has_questionnaire!",
+                responses as "responses!"
+            from admin_news_summaries
+            where group_id = $1
+            order by published_at desc, id"#,
+            group_id.0,
+        )
         .fetch_all(&self.db)
         .await?;
         Ok(Json(
-            rows.iter()
-                .map(news_summary)
-                .collect::<MinilithResult<Vec<_>>>()?,
+            rows.into_iter()
+                .map(|row| admin_news_summary!(row))
+                .collect(),
         ))
     }
 
@@ -921,11 +900,12 @@ impl AdminRouter {
         .execute(&mut txn.executor())
         .await?;
 
-        let previous: Vec<Uuid> =
-            sqlx::query_scalar("select addon_id from product_addon_links where product_id = $1")
-                .bind(id)
-                .fetch_all(&mut txn.executor())
-                .await?;
+        let previous: Vec<Uuid> = sqlx::query_scalar!(
+            "select addon_id from product_addon_links where product_id = $1",
+            id
+        )
+        .fetch_all(&mut txn.executor())
+        .await?;
         let keep: HashSet<Uuid> = body
             .questions
             .iter()
@@ -994,20 +974,28 @@ impl Router {
     /// `DB`.
     #[oai(path = "/news", method = "get")]
     async fn list_visible_news(&self, user: User) -> MinilithResult<Json<Vec<AppNewsSummary>>> {
-        let rows = sqlx::query(&format!(
-            "select distinct {APP_SUMMARY_COLUMNS} from news {APP_SUMMARY_JOINS}
+        let rows = sqlx::query!(
+            r#"select distinct
+                summary.id as "id!",
+                summary.group_id as "group_id!",
+                summary.group_path as "group_path!",
+                summary.group_name as "group_name!: DIS",
+                summary.title as "title!: DIS",
+                summary.content as "content!: DIS",
+                summary.published_at as "published_at!",
+                summary.has_questionnaire as "has_questionnaire!"
+            from app_news_summaries summary
+            inner join groups target on target.id = summary.group_id
             inner join group_memberships membership on membership.user_id = $1
             inner join groups member_group on member_group.id = membership.group_id
-            where groups.path @> member_group.path
-            order by news.published_at desc, news.id"
-        ))
-        .bind(user.get_id())
+            where target.path @> member_group.path
+            order by summary.published_at desc, summary.id"#,
+            user.get_id(),
+        )
         .fetch_all(&self.db)
         .await?;
         Ok(Json(
-            rows.iter()
-                .map(app_news_summary)
-                .collect::<MinilithResult<Vec<_>>>()?,
+            rows.into_iter().map(|row| app_news_summary!(row)).collect(),
         ))
     }
 

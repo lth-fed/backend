@@ -451,8 +451,8 @@ async fn clear_refund_claim(ctx: &Context, id: Uuid) -> MinilithResult<()> {
         set refund_id = null, refund_amount = null, refund_fee = null where id = $1",
         id
     )
-        .execute(&mut txn.executor())
-        .await?;
+    .execute(&mut txn.executor())
+    .await?;
     txn.commit().await?;
     Ok(())
 }

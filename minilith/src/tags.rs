@@ -49,16 +49,6 @@ pub struct AppTag {
     pub can_opt_out: bool,
 }
 
-/// Visible to a user if the tag's creator is an ancestor of (or equal to) one of their memberships.
-const TAG_VISIBLE_TO_MEMBER: &str = "exists (
-    select 1
-    from group_memberships membership
-    inner join groups member_group on member_group.id = membership.group_id
-    inner join groups creator on creator.id = tag.creator_id
-    where membership.user_id = $1
-    and creator.path @> member_group.path
-)";
-
 #[OpenApi(prefix_path = "/v1")]
 impl Router {
     /// Activity tags the caller can opt out of.
@@ -78,19 +68,25 @@ impl Router {
     /// AUTH, DB.
     #[oai(path = "/activity-tags/:id/opt-out", method = "put")]
     async fn opt_out_activity_tag(&self, user: User, Path(id): Path<Uuid>) -> MinilithResult<()> {
-        let query = format!(
-            "select {TAG_VISIBLE_TO_MEMBER} as visible, tag.can_opt_out from activity_tags tag where tag.id = $2"
-        );
-        let (visible, can_opt_out) = sqlx::query_as::<_, (bool, bool)>(&query)
-            .bind(user.get_id())
-            .bind(id)
-            .fetch_optional(&self.db)
-            .await?
-            .wrap_err_not_found()?;
-        if !visible {
+        let tag = sqlx::query!(
+            r#"select
+                exists (
+                    select 1 from user_visible_groups visible
+                    where visible.user_id = $1 and visible.group_id = tag.creator_id
+                ) as "visible!",
+                tag.can_opt_out
+            from activity_tags tag
+            where tag.id = $2"#,
+            user.get_id(),
+            id,
+        )
+        .fetch_optional(&self.db)
+        .await?
+        .wrap_err_not_found()?;
+        if !tag.visible {
             return Err(MinilithEndpointError::unauthorized("unknown tag", ""));
         }
-        if !can_opt_out {
+        if !tag.can_opt_out {
             return Err(MinilithEndpointError::bad_user_input(
                 "tag can't be opted out of",
                 "",
@@ -143,19 +139,25 @@ impl Router {
     /// AUTH, DB.
     #[oai(path = "/news-tags/:id/opt-out", method = "put")]
     async fn opt_out_news_tag(&self, user: User, Path(id): Path<Uuid>) -> MinilithResult<()> {
-        let query = format!(
-            "select {TAG_VISIBLE_TO_MEMBER} as visible, tag.can_opt_out from news_tags tag where tag.id = $2"
-        );
-        let (visible, can_opt_out) = sqlx::query_as::<_, (bool, bool)>(&query)
-            .bind(user.get_id())
-            .bind(id)
-            .fetch_optional(&self.db)
-            .await?
-            .wrap_err_not_found()?;
-        if !visible {
+        let tag = sqlx::query!(
+            r#"select
+                exists (
+                    select 1 from user_visible_groups visible
+                    where visible.user_id = $1 and visible.group_id = tag.creator_id
+                ) as "visible!",
+                tag.can_opt_out
+            from news_tags tag
+            where tag.id = $2"#,
+            user.get_id(),
+            id,
+        )
+        .fetch_optional(&self.db)
+        .await?
+        .wrap_err_not_found()?;
+        if !tag.visible {
             return Err(MinilithEndpointError::unauthorized("unknown tag", ""));
         }
-        if !can_opt_out {
+        if !tag.can_opt_out {
             return Err(MinilithEndpointError::bad_user_input(
                 "tag can't be opted out of",
                 "",
@@ -224,41 +226,40 @@ pub struct PutAdminTag {
 }
 
 /// Every tag kind shares `(id, owner, title, hidden)`, but `product_tags` names the owner
-/// `group_id` and the title `name`. Tags are hidden instead of deleted, so existing assignments
-/// and opt-outs stay valid.
+/// `group_id` and the title `name`. The `admin_tags` view unifies the three tables for reading;
+/// the writes (no view is updatable) match on the kind. Tags are hidden instead of deleted, so
+/// existing assignments and opt-outs stay valid.
 #[derive(Clone, Copy)]
-struct TagKind {
-    table: &'static str,
-    owner_column: &'static str,
-    title_column: &'static str,
+enum TagKind {
+    Activity,
+    News,
+    Product,
 }
 
-fn tag_kind(kind: &str) -> MinilithResult<TagKind> {
-    Ok(match kind {
-        "activity" => TagKind {
-            table: "activity_tags",
-            owner_column: "creator_id",
-            title_column: "title",
-        },
-        "news" => TagKind {
-            table: "news_tags",
-            owner_column: "creator_id",
-            title_column: "title",
-        },
-        "product" => TagKind {
-            table: "product_tags",
-            owner_column: "group_id",
-            title_column: "name",
-        },
-        _ => {
-            return Err(MinilithEndpointError::bad_user_input(
-                "unknown tag kind",
-                "",
-                "kind must be activity, news or product",
-                "kind",
-            ));
+impl TagKind {
+    fn from_query(kind: &str) -> MinilithResult<Self> {
+        Ok(match kind {
+            "activity" => Self::Activity,
+            "news" => Self::News,
+            "product" => Self::Product,
+            _ => {
+                return Err(MinilithEndpointError::bad_user_input(
+                    "unknown tag kind",
+                    "",
+                    "kind must be activity, news or product",
+                    "kind",
+                ));
+            }
+        })
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Activity => "activity",
+            Self::News => "news",
+            Self::Product => "product",
         }
-    })
+    }
 }
 
 #[OpenApi(prefix_path = "/v0/admin")]
@@ -276,26 +277,30 @@ impl AdminRouter {
         Path(kind): Path<String>,
     ) -> MinilithResult<Json<Vec<AdminTag>>> {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
-        let kind = tag_kind(&kind)?;
-        let rows = sqlx::query(&format!(
-            r#"select tag.id, tag.{owner_column} as "creator_id",
-                creator.path::text as "creator_path",
-                tag.{title_column} as "title", tag.hidden
-            from {table} tag
-            inner join groups creator on creator.id = tag.{owner_column}
-            where tag.{owner_column} = $1
-            order by tag.{title_column}->>'en'"#,
-            table = kind.table,
-            owner_column = kind.owner_column,
-            title_column = kind.title_column,
-        ))
-        .bind(group_id)
+        let kind = TagKind::from_query(&kind)?;
+        let rows = sqlx::query!(
+            r#"select tag.id as "id!", tag.owner_id as "owner_id!",
+                tag.title as "title!: DIS", tag.hidden as "hidden!",
+                creator.path::text as "creator_path!"
+            from admin_tags tag
+            inner join groups creator on creator.id = tag.owner_id
+            where tag.owner_id = $1 and tag.kind = $2
+            order by tag.title->>'en'"#,
+            group_id,
+            kind.as_str(),
+        )
         .fetch_all(&self.db)
         .await?;
         let tags = rows
-            .iter()
-            .map(admin_tag_from_row)
-            .collect::<MinilithResult<Vec<_>>>()?;
+            .into_iter()
+            .map(|row| AdminTag {
+                id: row.id,
+                creator_id: row.owner_id,
+                creator_path: row.creator_path,
+                title: row.title.0,
+                hidden: row.hidden,
+            })
+            .collect();
         Ok(Json(tags))
     }
 
@@ -313,37 +318,66 @@ impl AdminRouter {
         Json(body): Json<PutAdminTag>,
     ) -> MinilithResult<Json<AdminTag>> {
         check_direct_adminship(&self.db, user.get_id(), body.creator_id).await?;
-        let kind = tag_kind(&kind)?;
+        let kind = TagKind::from_query(&kind)?;
         // Ownership can't change: a tag id owned by another group is refused by the WHERE.
-        sqlx::query(&format!(
-            "insert into {table} (id, {owner_column}, {title_column}) values ($1, $2, $3)
-            on conflict (id) do update set {title_column} = excluded.{title_column}
-            where {table}.{owner_column} = excluded.{owner_column}",
-            table = kind.table,
-            owner_column = kind.owner_column,
-            title_column = kind.title_column,
-        ))
-        .bind(id)
-        .bind(body.creator_id)
-        .bind(body.title.to_json_value())
-        .execute(&self.db)
-        .await?;
-        let row = sqlx::query(&format!(
-            r#"select tag.id, tag.{owner_column} as "creator_id",
-                creator.path::text as "creator_path",
-                tag.{title_column} as "title", tag.hidden
-            from {table} tag
-            inner join groups creator on creator.id = tag.{owner_column}
-            where tag.id = $1"#,
-            table = kind.table,
-            owner_column = kind.owner_column,
-            title_column = kind.title_column,
-        ))
-        .bind(id)
+        match kind {
+            TagKind::Activity => {
+                sqlx::query!(
+                    "insert into activity_tags (id, creator_id, title) values ($1, $2, $3)
+                on conflict (id) do update set title = excluded.title
+                where activity_tags.creator_id = excluded.creator_id",
+                    id,
+                    body.creator_id,
+                    body.title.to_json_value(),
+                )
+                .execute(&self.db)
+                .await?
+            }
+            TagKind::News => {
+                sqlx::query!(
+                    "insert into news_tags (id, creator_id, title) values ($1, $2, $3)
+                on conflict (id) do update set title = excluded.title
+                where news_tags.creator_id = excluded.creator_id",
+                    id,
+                    body.creator_id,
+                    body.title.to_json_value(),
+                )
+                .execute(&self.db)
+                .await?
+            }
+            TagKind::Product => {
+                sqlx::query!(
+                    "insert into product_tags (id, group_id, name) values ($1, $2, $3)
+                on conflict (id) do update set name = excluded.name
+                where product_tags.group_id = excluded.group_id",
+                    id,
+                    body.creator_id,
+                    body.title.to_json_value(),
+                )
+                .execute(&self.db)
+                .await?
+            }
+        };
+        let row = sqlx::query!(
+            r#"select tag.id as "id!", tag.owner_id as "owner_id!",
+                tag.title as "title!: DIS", tag.hidden as "hidden!",
+                creator.path::text as "creator_path!"
+            from admin_tags tag
+            inner join groups creator on creator.id = tag.owner_id
+            where tag.kind = $1 and tag.id = $2"#,
+            kind.as_str(),
+            id,
+        )
         .fetch_optional(&self.db)
         .await?
         .wrap_err_not_found()?;
-        Ok(Json(admin_tag_from_row(&row)?))
+        Ok(Json(AdminTag {
+            id: row.id,
+            creator_id: row.owner_id,
+            creator_path: row.creator_path,
+            title: row.title.0,
+            hidden: row.hidden,
+        }))
     }
 
     /// Hides a tag so it can no longer be picked. Tags are never removed, because existing
@@ -360,104 +394,110 @@ impl AdminRouter {
         Path(id): Path<Uuid>,
         Json(hidden): Json<bool>,
     ) -> MinilithResult<()> {
-        let kind = tag_kind(&kind)?;
-        let creator_id = sqlx::query_scalar(&format!(
-            "select {owner_column} from {table} where id = $1",
-            table = kind.table,
-            owner_column = kind.owner_column,
-        ))
-        .bind(id)
+        let kind = TagKind::from_query(&kind)?;
+        let creator_id = sqlx::query_scalar!(
+            r#"select owner_id as "owner_id!" from admin_tags where kind = $1 and id = $2"#,
+            kind.as_str(),
+            id,
+        )
         .fetch_optional(&self.db)
         .await?
         .wrap_err_not_found()?;
         check_direct_adminship(&self.db, user.get_id(), creator_id).await?;
-        sqlx::query(&format!(
-            "update {table} set hidden = $2 where id = $1",
-            table = kind.table,
-        ))
-        .bind(id)
-        .bind(hidden)
-        .execute(&self.db)
-        .await?;
+        match kind {
+            TagKind::Activity => {
+                sqlx::query!(
+                    "update activity_tags set hidden = $2 where id = $1",
+                    id,
+                    hidden,
+                )
+                .execute(&self.db)
+                .await?
+            }
+            TagKind::News => {
+                sqlx::query!("update news_tags set hidden = $2 where id = $1", id, hidden,)
+                    .execute(&self.db)
+                    .await?
+            }
+            TagKind::Product => {
+                sqlx::query!(
+                    "update product_tags set hidden = $2 where id = $1",
+                    id,
+                    hidden,
+                )
+                .execute(&self.db)
+                .await?
+            }
+        };
         Ok(())
     }
 }
-
-fn admin_tag_from_row(row: &sqlx::postgres::PgRow) -> MinilithResult<AdminTag> {
-    use sqlx::Row as _;
-    Ok(AdminTag {
-        id: row.try_get("id")?,
-        creator_id: row.try_get("creator_id")?,
-        creator_path: row.try_get("creator_path")?,
-        title: serde_json::from_value(row.try_get::<serde_json::Value, _>("title")?)
-            .map_err(|_| MinilithEndpointError::internal_error("l3: invalid tag title json", ""))?,
-        hidden: row.try_get("hidden")?,
-    })
-}
 /// The activity tags `user_id` can see, with whether they opted out of each.
 pub(crate) async fn load_activity_tags(db: &PgPool, user_id: &str) -> sqlx::Result<Vec<AppTag>> {
-    // A runtime query, so plain column names: the `"name!: Type"` overrides only mean something
-    // to the `query!` macros, and `row.get` looks columns up by their literal name.
-    let query = format!(
-        "select tag.id, tag.title, tag.creator_id, creator.path::text as creator_path,
+    let rows = sqlx::query!(
+        r#"select tag.id, tag.title as "title!: DIS", tag.creator_id,
+            creator.path::text as "creator_path!",
             exists (
                 select 1 from activity_opt_out_tags opt_out
                 where opt_out.user_id = $1 and opt_out.tag_id = tag.id
-            ) as opted_out,
+            ) as "opted_out!",
             tag.can_opt_out
         from activity_tags tag
         inner join groups creator on creator.id = tag.creator_id
-        where {TAG_VISIBLE_TO_MEMBER}
-        order by tag.title->>'en'"
-    );
-    sqlx::query(&query)
-        .bind(user_id)
-        .map(|row: sqlx::postgres::PgRow| {
-            use sqlx::Row as _;
-            AppTag {
-                id: row.get("id"),
-                title: row.get::<DIS, _>("title").0,
-                creator_id: row.get("creator_id"),
-                creator_path: row.get("creator_path"),
-                opted_out: row.get("opted_out"),
-                can_opt_out: row.get("can_opt_out"),
-            }
+        where exists (
+            select 1 from user_visible_groups visible
+            where visible.user_id = $1 and visible.group_id = tag.creator_id
+        )
+        order by tag.title->>'en'"#,
+        user_id,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| AppTag {
+            id: row.id,
+            title: row.title.0,
+            creator_id: row.creator_id,
+            creator_path: row.creator_path,
+            opted_out: row.opted_out,
+            can_opt_out: row.can_opt_out,
         })
-        .fetch_all(db)
-        .await
+        .collect())
 }
 
 /// The news tags `user_id` can see, with whether they opted out of each.
 pub(crate) async fn load_news_tags(db: &PgPool, user_id: &str) -> sqlx::Result<Vec<AppTag>> {
-    // A runtime query, so plain column names: the `"name!: Type"` overrides only mean something
-    // to the `query!` macros, and `row.get` looks columns up by their literal name.
-    let query = format!(
-        "select tag.id, tag.title, tag.creator_id, creator.path::text as creator_path,
+    let rows = sqlx::query!(
+        r#"select tag.id, tag.title as "title!: DIS", tag.creator_id,
+            creator.path::text as "creator_path!",
             exists (
                 select 1 from news_push_opt_out_tags opt_out
                 where opt_out.user_id = $1 and opt_out.tag_id = tag.id
-            ) as opted_out,
+            ) as "opted_out!",
             tag.can_opt_out
         from news_tags tag
         inner join groups creator on creator.id = tag.creator_id
-        where {TAG_VISIBLE_TO_MEMBER}
-        order by tag.title->>'en'"
-    );
-    sqlx::query(&query)
-        .bind(user_id)
-        .map(|row: sqlx::postgres::PgRow| {
-            use sqlx::Row as _;
-            AppTag {
-                id: row.get("id"),
-                title: row.get::<DIS, _>("title").0,
-                creator_id: row.get("creator_id"),
-                creator_path: row.get("creator_path"),
-                opted_out: row.get("opted_out"),
-                can_opt_out: row.get("can_opt_out"),
-            }
+        where exists (
+            select 1 from user_visible_groups visible
+            where visible.user_id = $1 and visible.group_id = tag.creator_id
+        )
+        order by tag.title->>'en'"#,
+        user_id,
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| AppTag {
+            id: row.id,
+            title: row.title.0,
+            creator_id: row.creator_id,
+            creator_path: row.creator_path,
+            opted_out: row.opted_out,
+            can_opt_out: row.can_opt_out,
         })
-        .fetch_all(db)
-        .await
+        .collect())
 }
 
 #[cfg(test)]

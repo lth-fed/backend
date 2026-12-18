@@ -393,7 +393,8 @@ async fn generate_report(
             *per_refund
                 .entry((kind_name.to_owned(), refunded_amount))
                 .or_insert(0) += 1;
-            for (category, amount) in scale_contributions(contributions, sale_total, refunded_amount)
+            for (category, amount) in
+                scale_contributions(contributions, sale_total, refunded_amount)
             {
                 *per_alcohol_category.entry(category).or_insert(0) -= amount;
             }

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select tag.id, tag.title as \"title!: DIS\", tag.creator_id,\n            creator.path::text as \"creator_path!\",\n            exists (\n                select 1 from news_push_opt_out_tags opt_out\n                where opt_out.user_id = $1 and opt_out.tag_id = tag.id\n            ) as \"opted_out!\",\n            tag.can_opt_out\n        from news_tags tag\n        inner join groups creator on creator.id = tag.creator_id\n        where exists (\n            select 1 from user_visible_groups visible\n            where visible.user_id = $1 and visible.group_id = tag.creator_id\n        )\n        order by tag.title->>'en'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "title!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 2,
+        "name": "creator_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "creator_path!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "opted_out!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "can_opt_out",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "ce5c6a40ac15bea8aa9169676ec241da22c242c18c778ea3ea60749ca41709a9"
+}

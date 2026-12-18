@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select distinct\n                summary.id as \"id!\",\n                summary.group_id as \"group_id!\",\n                summary.group_path as \"group_path!\",\n                summary.group_name as \"group_name!: DIS\",\n                summary.title as \"title!: DIS\",\n                summary.content as \"content!: DIS\",\n                summary.published_at as \"published_at!\",\n                summary.has_questionnaire as \"has_questionnaire!\"\n            from app_news_summaries summary\n            inner join groups target on target.id = summary.group_id\n            inner join group_memberships membership on membership.user_id = $1\n            inner join groups member_group on member_group.id = membership.group_id\n            where target.path @> member_group.path\n            order by summary.published_at desc, summary.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "group_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "group_path!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "group_name!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 4,
+        "name": "title!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "content!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "published_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "has_questionnaire!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0e129d50fc7017a85446f4e4fb4d930608febb790b56371e5f054b748266172e"
+}

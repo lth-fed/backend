@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::models::{
     Addon, AddonOption, AvailableAddon, PurchasedAddon, PurchasedTicket, TicketBase,
 };
+use super::purchase::record_automatic_activity_refund;
 use crate::{
     ContextWrapper, DbInternationalizedString as DIS, MinilithEndpointError, MinilithResult,
     activities::Location, transactions,
@@ -327,7 +328,8 @@ pub(super) async fn receipt(
             .iter()
             .any(|info| matches!(info.state, TransactionState::Refunded))
     {
-        sqlx::query!(
+        let mut txn = ctx.db.begin().await?;
+        let healed = sqlx::query!(
             "update purchases set refunded_id = $2
             where id = $1
             and owner_id = $3
@@ -336,8 +338,12 @@ pub(super) async fn receipt(
             transaction_id,
             auth.get_id(),
         )
-        .execute(&ctx.db)
+        .execute(&mut txn.executor())
         .await?;
+        if healed.rows_affected() == 1 {
+            record_automatic_activity_refund(&mut txn, id).await?;
+        }
+        txn.commit().await?;
     }
 
     let user = sqlx::query!(

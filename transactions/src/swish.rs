@@ -32,7 +32,7 @@ pub fn refund_url(instruction_uuid: Uuid, debug: bool) -> String {
     let mut buffer = Uuid::encode_buffer();
     let uuid = instruction_uuid.simple().encode_upper(&mut buffer);
     // if debug  && false{
-    if debug  && false{
+    if debug && false {
         format!("https://mss.cpc.getswish.net/swish-cpcapi/api/v1/refunds/{uuid}")
     } else {
         format!("https://cpc.getswish.net/swish-cpcapi/api/v1/refunds/{uuid}")
@@ -48,7 +48,7 @@ pub fn payment_request_url(version: ApiVersion, instruction_uuid: Uuid, debug: b
         ApiVersion::V2 => "v2",
     };
     // if debug  && false{
-    if debug  && false{
+    if debug && false {
         format!("https://mss.cpc.getswish.net/swish-cpcapi/api/{v_string}/paymentrequests/{uuid}")
     } else {
         format!("https://cpc.getswish.net/swish-cpcapi/api/{v_string}/paymentrequests/{uuid}")

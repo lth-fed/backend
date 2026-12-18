@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update activity_tags set hidden = $2 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8ac22dd67a2dcb422cf5f0b94ba25e5fc661bbdcebf92190d4d4e4cd68dbce3"
+}

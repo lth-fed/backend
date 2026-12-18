@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select tag.id as \"id!\", tag.owner_id as \"owner_id!\",\n                tag.title as \"title!: DIS\", tag.hidden as \"hidden!\",\n                creator.path::text as \"creator_path!\"\n            from admin_tags tag\n            inner join groups creator on creator.id = tag.owner_id\n            where tag.kind = $1 and tag.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 3,
+        "name": "hidden!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "creator_path!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "fdea3389c297b0e963b2abdaa7bb0d770fe023880bed6c77beb8e284f28532bd"
+}

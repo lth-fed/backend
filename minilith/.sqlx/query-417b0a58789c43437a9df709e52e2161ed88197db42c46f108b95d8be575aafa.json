@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into product_tags (id, group_id, name) values ($1, $2, $3)\n                on conflict (id) do update set name = excluded.name\n                where product_tags.group_id = excluded.group_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "417b0a58789c43437a9df709e52e2161ed88197db42c46f108b95d8be575aafa"
+}

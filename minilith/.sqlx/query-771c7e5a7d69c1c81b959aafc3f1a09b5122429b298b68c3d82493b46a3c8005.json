@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into stock_transactions (id, name, group_id, activity_id)\n        values ($1, $2::jsonb, $3, $4)\n        on conflict (id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "771c7e5a7d69c1c81b959aafc3f1a09b5122429b298b68c3d82493b46a3c8005"
+}

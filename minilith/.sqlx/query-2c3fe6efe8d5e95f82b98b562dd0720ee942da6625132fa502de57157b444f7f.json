@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into group_memberships (user_id, group_id, until)\n        select $1, group_id, $3 from unnest($2::uuid[]) as group_id\n        on conflict (user_id, group_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c3fe6efe8d5e95f82b98b562dd0720ee942da6625132fa502de57157b444f7f"
+}

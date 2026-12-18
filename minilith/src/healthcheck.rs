@@ -22,7 +22,7 @@ impl Deref for Router {
 ///
 /// DB.
 pub async fn check(db: &crate::PgPool) -> MinilithResult<PlainText<String>> {
-    sqlx::query("SELECT 1").fetch_one(db).await?;
+    sqlx::query_scalar!("SELECT 1").fetch_one(db).await?;
     Ok(PlainText("Ok :)".to_owned()))
 }
 

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n            count(*)::int as \"invited!\",\n            count(*) filter (where buyer.guaranteed\n                and not exists (\n                    select 1 from purchases purchase\n                    where purchase.product_id = buyer.product_id\n                    and purchase.owner_id = buyer.user_id\n                    and purchase.refunded_id is null\n                )\n                and not exists (\n                    select 1 from product_reservations reservation\n                    where reservation.product_id = buyer.product_id\n                    and reservation.user_id = buyer.user_id\n                ))::int as \"unreserved!\"\n        from product_buyers buyer\n        where buyer.product_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "invited!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "unreserved!",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "72bdc23caaaef56b111ba0a28db1d6ba15bce2a7ca0f43d03c947c450aab0988"
+}

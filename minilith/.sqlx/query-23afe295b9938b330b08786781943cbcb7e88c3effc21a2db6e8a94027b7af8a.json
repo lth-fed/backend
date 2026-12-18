@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n            id as \"id!\",\n            group_id as \"group_id!\",\n            group_path as \"group_path!\",\n            group_name as \"group_name!: DIS\",\n            title as \"title!: DIS\",\n            content as \"content!: DIS\",\n            published_at as \"published_at!\",\n            sent as \"sent!\",\n            n_sent as \"n_sent!\",\n            n_opened as \"n_opened!\",\n            n_dismissed as \"n_dismissed!\",\n            has_questionnaire as \"has_questionnaire!\",\n            responses as \"responses!\",\n            questionnaire_product\n        from admin_news_summaries\n        where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "group_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "group_path!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "group_name!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 4,
+        "name": "title!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "content!: DIS",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "published_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "sent!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 8,
+        "name": "n_sent!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 9,
+        "name": "n_opened!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 10,
+        "name": "n_dismissed!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 11,
+        "name": "has_questionnaire!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "responses!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 13,
+        "name": "questionnaire_product",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "23afe295b9938b330b08786781943cbcb7e88c3effc21a2db6e8a94027b7af8a"
+}

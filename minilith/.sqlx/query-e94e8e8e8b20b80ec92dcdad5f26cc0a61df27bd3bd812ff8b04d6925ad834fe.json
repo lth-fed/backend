@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select tag.id, tag.creator_id, creator.path::text as \"creator_path!\",\n            tag.title as \"title!: DIS\"\n        from news_tags tag\n        inner join groups creator on creator.id = tag.creator_id\n        inner join groups target on target.id = $1\n        where creator.path @> target.path\n        order by tag.title->>'en'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "creator_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "creator_path!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "title!: DIS",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "e94e8e8e8b20b80ec92dcdad5f26cc0a61df27bd3bd812ff8b04d6925ad834fe"
+}

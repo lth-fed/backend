@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update news_tags set hidden = $2 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e7fdd892aa4f59e71363f071ec585b7baa3089a5c96db830b80f3a83b39cefb7"
+}

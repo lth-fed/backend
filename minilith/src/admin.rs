@@ -117,14 +117,14 @@ async fn insert_user_with_memberships(
     if inserted.is_none() {
         return Ok(false);
     }
-    sqlx::query(
+    sqlx::query!(
         "insert into group_memberships (user_id, group_id, until)
         select $1, group_id, $3 from unnest($2::uuid[]) as group_id
         on conflict (user_id, group_id) do nothing",
+        user_id,
+        group_ids,
+        until,
     )
-    .bind(user_id)
-    .bind(group_ids)
-    .bind(until)
     .execute(&mut txn.executor())
     .await?;
     Ok(true)
@@ -641,7 +641,7 @@ async fn create_activity_visibility_product(
     .await?;
 
     let product_id = Uuid::new_v4();
-    sqlx::query(
+    sqlx::query!(
         "insert into products (
             id, group_id, kind, name, description, sales_organization,
             sales_stock, stock_real, stock_unit, stock_price, max_uses,
@@ -652,14 +652,14 @@ async fn create_activity_visibility_product(
             0, 0, 'st', 0, 1, $5, $6, $6, $6
         from sales_targets target
         where target.id = $7",
+        product_id,
+        group_id,
+        title.to_json_value(),
+        description.to_json_value(),
+        time_start,
+        time_end,
+        sales_target_id,
     )
-    .bind(product_id)
-    .bind(group_id)
-    .bind(title.to_json_value())
-    .bind(description.to_json_value())
-    .bind(time_start)
-    .bind(time_end)
-    .bind(sales_target_id)
     .execute(&mut txn.executor())
     .await?;
     // Free, so the base price books nothing.
@@ -847,9 +847,9 @@ async fn load_admin_product(db: &crate::PgPool, id: Uuid) -> MinilithResult<Admi
     let addon_ids = std::mem::take(&mut rows.addon_ids);
     let bookkeeping_tag_ids = std::mem::take(&mut rows.bookkeeping_tag_ids);
     let bookkeeping_prices = std::mem::take(&mut rows.bookkeeping_prices);
-    let invite_counts = sqlx::query(
-        "select
-            count(*)::int as invited,
+    let invite_counts = sqlx::query!(
+        r#"select
+            count(*)::int as "invited!",
             count(*) filter (where buyer.guaranteed
                 and not exists (
                     select 1 from purchases purchase
@@ -861,15 +861,15 @@ async fn load_admin_product(db: &crate::PgPool, id: Uuid) -> MinilithResult<Admi
                     select 1 from product_reservations reservation
                     where reservation.product_id = buyer.product_id
                     and reservation.user_id = buyer.user_id
-                ))::int as unreserved
+                ))::int as "unreserved!"
         from product_buyers buyer
-        where buyer.product_id = $1",
+        where buyer.product_id = $1"#,
+        id,
     )
-    .bind(id)
     .fetch_one(db)
     .await?;
-    let invited_count: i32 = sqlx::Row::try_get(&invite_counts, "invited")?;
-    let unreserved_invites: i32 = sqlx::Row::try_get(&invite_counts, "unreserved")?;
+    let invited_count = invite_counts.invited;
+    let unreserved_invites = invite_counts.unreserved;
     Ok(AdminProduct {
         id: rows.id,
         tickets_been_released: rows.tickets_been_released,
@@ -2382,8 +2382,8 @@ impl Router {
         Query(product_id): Query<Uuid>,
     ) -> MinilithResult<Json<Vec<StockPoint>>> {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
-        let rows = sqlx::query(
-            "select
+        let rows = sqlx::query!(
+            r#"select
                 transaction.time,
                 coalesce(sum(case record.kind
                     when 'purchase' then record.amount
@@ -2392,29 +2392,27 @@ impl Router {
                     when 'refund' then -record.amount
                     when 'take-out' then -record.amount
                     else 0
-                end), 0)::float8 as delta
+                end), 0)::float8 as "delta!"
             from stock_transaction_records record
             inner join stock_transactions transaction on transaction.id = record.transaction_id
             where transaction.group_id = $1 and record.product_id = $2
             group by transaction.id, transaction.time
-            order by transaction.time, transaction.id",
+            order by transaction.time, transaction.id"#,
+            group_id,
+            product_id,
         )
-        .bind(group_id)
-        .bind(product_id)
         .fetch_all(&self.db)
         .await?;
         let mut value = 0.0_f64;
         let mut points = Vec::with_capacity(rows.len());
         for row in rows {
-            let delta: f64 = sqlx::Row::try_get(&row, "delta")?;
-            value += delta;
-            let time: OffsetDateTime = sqlx::Row::try_get(&row, "time")?;
+            value += row.delta;
             #[allow(
                 clippy::cast_possible_truncation,
                 reason = "stock counts are whole units and bounded by the column type"
             )]
             points.push(StockPoint {
-                time,
+                time: row.time,
                 stock_real: value.round() as i32,
             });
         }
@@ -2437,32 +2435,30 @@ impl Router {
         Path(group_id): Path<Uuid>,
     ) -> MinilithResult<Json<Vec<StockLine>>> {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
-        let rows = sqlx::query(
-            "select
+        let rows = sqlx::query!(
+            r#"select
                 id,
-                name,
+                name as "name!: DIS",
                 sales_stock,
                 stock_real,
                 stock_unit,
-                stock_price::float8 as stock_price
+                stock_price::float8 as "stock_price!"
             from products
             where group_id = $1 and kind = 'normal'
-            order by name",
+            order by name"#,
+            group_id,
         )
-        .bind(group_id)
         .fetch_all(&self.db)
         .await?;
         let mut lines = Vec::with_capacity(rows.len());
         for row in rows {
-            let name: DIS = sqlx::Row::try_get(&row, "name")?;
-            let stock_price: f64 = sqlx::Row::try_get(&row, "stock_price")?;
             lines.push(StockLine {
-                product_id: sqlx::Row::try_get(&row, "id")?,
-                name: name.0,
-                sales_stock: sqlx::Row::try_get(&row, "sales_stock")?,
-                stock_real: sqlx::Row::try_get(&row, "stock_real")?,
-                stock_unit: sqlx::Row::try_get(&row, "stock_unit")?,
-                stock_price: stock_price as i64,
+                product_id: row.id,
+                name: row.name.0,
+                sales_stock: row.sales_stock,
+                stock_real: row.stock_real,
+                stock_unit: row.stock_unit,
+                stock_price: row.stock_price as i64,
             });
         }
         Ok(Json(lines))
@@ -2862,7 +2858,7 @@ impl Router {
         check_direct_adminship(&self.db, user.get_id(), group_id).await?;
         // A supplier return and a purchase of the same amount cancel out; the sellable stock only
         // grows with what is actually left in the store.
-        let affected = sqlx::query(
+        let affected = sqlx::query!(
             "update products
             set sales_stock = least(2147483647, products.sales_stock + delta.total)::int
             from (
@@ -2880,8 +2876,8 @@ impl Router {
             and products.sales_stock is not null
             and products.sales_stock < 1000000000
             and delta.total > 0",
+            id,
         )
-        .bind(id)
         .execute(&self.db)
         .await?;
         Ok(Json(
@@ -3579,11 +3575,13 @@ impl Router {
         for activity_id in &body.activity_ids {
             check_activity_adminship(&self.db, user.get_id(), *activity_id).await?;
         }
-        sqlx::query_scalar::<_, Uuid>("select group_id from sales_targets where id = $1")
-            .bind(body.sales_target_id)
-            .fetch_optional(&self.db)
-            .await?
-            .wrap_err_bad_frontend("sales target does not exist")?;
+        sqlx::query_scalar!(
+            "select group_id from sales_targets where id = $1",
+            body.sales_target_id,
+        )
+        .fetch_optional(&self.db)
+        .await?
+        .wrap_err_bad_frontend("sales target does not exist")?;
         if existing.is_some() {
             check_product_adminship(&self.db, user.get_id(), id).await?;
             let previous_group =
@@ -3705,11 +3703,11 @@ impl Router {
             // Only tickets have a release moment. Any other kind whose sales start has passed is
             // on sale immediately instead of waiting for the next release sweep (and a future
             // sales start waits for it).
-            sqlx::query(
+            sqlx::query!(
                 "update products set tickets_been_released = $2 where id = $1 and kind <> 'ticket'",
+                id,
+                body.sales_start <= OffsetDateTime::now_utc(),
             )
-            .bind(id)
-            .bind(body.sales_start <= OffsetDateTime::now_utc())
             .execute(&mut txn.executor())
             .await?;
         }
@@ -4619,14 +4617,14 @@ impl Router {
             None,
         )
         .await?;
-        match sqlx::query(
+        match sqlx::query!(
             "insert into product_buyers (activity_id, product_id, user_id, guaranteed)
             values ($1, $2, $3, true)
             on conflict (activity_id, product_id, user_id) do nothing",
+            body.activity_id,
+            body.product_id,
+            user_id,
         )
-        .bind(body.activity_id)
-        .bind(body.product_id)
-        .bind(&user_id)
         .execute(&mut txn.executor())
         .await
         {

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select option.id, option.product_addon_id, option.idx, option.name as \"name!: DIS\"\n        from product_addon_links link\n        inner join product_addons addon on addon.id = link.addon_id\n        inner join product_addon_options option on option.product_addon_id = addon.id\n        where link.product_id = $1\n        order by option.product_addon_id, option.idx",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "product_addon_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "idx",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "name!: DIS",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2040163a36358f80494e24749946cadab3dadebea076ace5e8f9ef57267ac981"
+}

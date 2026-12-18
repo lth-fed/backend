@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select owner_id as \"owner_id!\" from admin_tags where kind = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "owner_id!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a1a0f48762ce8a967643b2d2a7d518165536de9195364507d0b823e55a8ae6de"
+}

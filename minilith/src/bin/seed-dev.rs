@@ -353,16 +353,16 @@ const PRODUCT_TAGS: &[(&str, &str)] = &[
 async fn seed_product_tags(ctx: &ContextWrapper, group_id: Uuid) -> color_eyre::Result<()> {
     for (sv, en) in PRODUCT_TAGS {
         let name = serde_json::json!({ "sv": sv, "en": en });
-        sqlx::query(
+        sqlx::query!(
             "insert into product_tags (id, group_id, hidden, name)
              select uuidv4(), $1, false, $2::jsonb
              where not exists (
                  select 1 from product_tags tag
                  where tag.group_id = $1 and tag.name = $2::jsonb
              )",
+            group_id,
+            name,
         )
-        .bind(group_id)
-        .bind(&name)
         .execute(&ctx.db)
         .await
         .wrap_err_with(|| format!("seed product tag {sv}"))?;

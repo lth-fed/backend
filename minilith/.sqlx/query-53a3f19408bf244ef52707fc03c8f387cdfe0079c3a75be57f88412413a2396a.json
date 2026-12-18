@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update products set tickets_been_released = $2 where id = $1 and kind <> 'ticket'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "53a3f19408bf244ef52707fc03c8f387cdfe0079c3a75be57f88412413a2396a"
+}

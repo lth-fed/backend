@@ -487,6 +487,7 @@ pub(crate) async fn refund(
     if matches!(info.state, TransactionState::Refunded)
         || matches!(info.provider, Some(transactions::Provider::Free))
     {
+        record_refund_stock_movement(ctx, purchase_id).await?;
         notify_ticket_users(
             ctx,
             purchase.product_id,
@@ -532,6 +533,7 @@ pub(crate) async fn refund(
             (status, body),
         ));
     }
+    record_refund_stock_movement(ctx, purchase_id).await?;
     notify_ticket_users(
         ctx,
         purchase.product_id,
@@ -835,6 +837,7 @@ pub(crate) async fn callback(
                 // Only the current owner's latest transaction is the purchase itself. A resale
                 // refunds the previous owner's older transaction and must not invalidate the
                 // purchase (which is why `refunded_id` is only written for admin refunds).
+                let mut txn = ctx.db.begin().await?;
                 let affected = sqlx::query!(
                     "update purchases
                         set refunded_id = $1
@@ -849,9 +852,17 @@ pub(crate) async fn callback(
                             order by latest.completed_at desc limit 1)",
                     data.transaction_id,
                 )
-                .execute(&ctx.db)
+                .execute(&mut txn.executor())
                 .await?;
-                if affected.rows_affected() != 1 {
+                if affected.rows_affected() == 1 {
+                    let purchase_id = sqlx::query_scalar!(
+                        "select purchase_id from purchase_transactions where transaction_id = $1",
+                        data.transaction_id,
+                    )
+                    .fetch_one(&mut txn.executor())
+                    .await?;
+                    record_automatic_activity_refund(&mut txn, purchase_id).await?;
+                } else {
                     // A known older transaction is the seller's payment being refunded as part of
                     // a resale; that is not a refund of the purchase.
                     let known = sqlx::query_scalar!(
@@ -859,7 +870,7 @@ pub(crate) async fn callback(
                             where transaction_id = $1) as \"exists!\"",
                         data.transaction_id,
                     )
-                    .fetch_one(&ctx.db)
+                    .fetch_one(&mut txn.executor())
                     .await?;
                     if !known {
                         alert(AlertLevel::L1, "1 row not affected when purchase refunded!");
@@ -868,6 +879,7 @@ pub(crate) async fn callback(
                         );
                     }
                 }
+                txn.commit().await?;
             }
             TransactionState::Cancelled => {
                 let mut txn = ctx.db.begin().await?;
@@ -961,54 +973,123 @@ async fn check_missing_paid_reservation(
     Ok(())
 }
 
-/// App sales of an item for an activity are appended to one automatic stock movement for that
-/// activity. The available stock was already claimed by the reservation, so the record is only
-/// written for the stock report/reconciliation and does not adjust the product again.
+/// Finds (creating it on first use) the automatic stock movement a group books the item sales of
+/// an activity in. Returns `None` for tickets and other non-item products, and for purchases made
+/// outside an activity.
+///
+/// A movement holds records of that group's products only, and one activity may sell items of
+/// several groups, so the movement is keyed by both the activity and the product's group.
+async fn automatic_activity_movement(
+    txn: &mut Transaction<'_>,
+    product_id: Uuid,
+    activity_id: Option<Uuid>,
+) -> MinilithResult<Option<Uuid>> {
+    let Some(activity_id) = activity_id else {
+        return Ok(None);
+    };
+    let Some(row) = sqlx::query!(
+        r#"select kind::text as "kind!", group_id from products where id = $1"#,
+        product_id,
+    )
+    .fetch_optional(&mut txn.executor())
+    .await?
+    else {
+        return Ok(None);
+    };
+    if row.kind != "normal" {
+        return Ok(None);
+    }
+    let group_id = row.group_id;
+    // Deterministic id so every sale for the activity and group lands in the same movement.
+    let transaction_id = Uuid::from_u128(activity_id.as_u128() ^ group_id.as_u128());
+    sqlx::query!(
+        "insert into stock_transactions (id, name, group_id, activity_id)
+        values ($1, $2::jsonb, $3, $4)
+        on conflict (id) do nothing",
+        transaction_id,
+        serde_json::json!({
+            "sv": "Automatisk försäljning",
+            "en": "Automatic sales",
+        }),
+        group_id,
+        activity_id,
+    )
+    .execute(&mut txn.executor())
+    .await?;
+    Ok(Some(transaction_id))
+}
+
+/// App and counter sales of an item for an activity are appended to one automatic stock movement
+/// per activity and product group. The available stock was already claimed by the reservation, so
+/// the record is only written for the stock report/reconciliation and does not adjust the product
+/// again.
 pub(super) async fn record_automatic_activity_sale(
     txn: &mut Transaction<'_>,
     product_id: Uuid,
     activity_id: Option<Uuid>,
 ) -> MinilithResult<()> {
-    let Some(activity_id) = activity_id else {
-        return Ok(());
-    };
-    let Some(row) = sqlx::query("select kind::text as kind, group_id from products where id = $1")
-        .bind(product_id)
-        .fetch_optional(&mut txn.executor())
-        .await?
+    let Some(transaction_id) = automatic_activity_movement(txn, product_id, activity_id).await?
     else {
         return Ok(());
     };
-    let kind: String = sqlx::Row::try_get(&row, "kind")?;
-    if kind != "normal" {
-        return Ok(());
-    }
-    let group_id: Uuid = sqlx::Row::try_get(&row, "group_id")?;
-    // Deterministic id so every sale for the activity lands in the same movement.
-    let transaction_id =
-        Uuid::from_u128(activity_id.as_u128() ^ 0x41_55_54_4f_53_41_4c_45_5f_5f_5f_5f_5f_5f_5f_5f);
-    sqlx::query(
-        "insert into stock_transactions (id, name, group_id, activity_id)
-        values ($1, $2::jsonb, $3, $4)
-        on conflict (id) do nothing",
-    )
-    .bind(transaction_id)
-    .bind(serde_json::json!({
-        "sv": "Automatisk försäljning",
-        "en": "Automatic sales",
-    }))
-    .bind(group_id)
-    .bind(activity_id)
-    .execute(&mut txn.executor())
-    .await?;
-    sqlx::query(
+    sqlx::query!(
         "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)
         values (uuidv4(), $1, $2, 1::numeric, 'sales'::stock_record_kind)",
+        transaction_id,
+        product_id,
     )
-    .bind(transaction_id)
-    .bind(product_id)
     .execute(&mut txn.executor())
     .await?;
+    Ok(())
+}
+
+/// Mirrors [`record_automatic_activity_sale`] when a purchase is refunded, so a sale handed back
+/// nets out in the stock report. Like the sale it does not move stock: no stock level is restored
+/// by a refund.
+///
+/// A purchase is refunded at most once, so the record is keyed by the purchase id: it may also be
+/// reached again by a later path (the refund endpoint, the refund callback and the receipt
+/// read-healing all mark `refunded_id`).
+pub(super) async fn record_automatic_activity_refund(
+    txn: &mut Transaction<'_>,
+    purchase_id: Uuid,
+) -> MinilithResult<()> {
+    let Some(row) = sqlx::query!(
+        "select product_id, activity_id from purchases where id = $1",
+        purchase_id,
+    )
+    .fetch_optional(&mut txn.executor())
+    .await?
+    else {
+        return Ok(());
+    };
+    let product_id = row.product_id;
+    let Some(transaction_id) =
+        automatic_activity_movement(txn, product_id, row.activity_id).await?
+    else {
+        return Ok(());
+    };
+    sqlx::query!(
+        "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)
+        values ($1, $2, $3, 1::numeric, 'sales-refund'::stock_record_kind)
+        on conflict (id) do nothing",
+        purchase_id,
+        transaction_id,
+        product_id,
+    )
+    .execute(&mut txn.executor())
+    .await?;
+    Ok(())
+}
+
+/// Books the automatic stock reversal of a refunded purchase in its own transaction.
+async fn record_refund_stock_movement(
+    ctx: &ContextWrapper,
+    purchase_id: Uuid,
+) -> MinilithResult<()> {
+    let mut txn = ctx.db.begin().await?;
+    record_automatic_activity_refund(&mut txn, purchase_id).await?;
+    txn.commit().await?;
     Ok(())
 }
 

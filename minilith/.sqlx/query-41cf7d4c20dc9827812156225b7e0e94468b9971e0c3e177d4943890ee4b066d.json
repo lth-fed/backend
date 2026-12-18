@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                exists (\n                    select 1 from user_visible_groups visible\n                    where visible.user_id = $1 and visible.group_id = tag.creator_id\n                ) as \"visible!\",\n                tag.can_opt_out\n            from activity_tags tag\n            where tag.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "visible!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "can_opt_out",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "41cf7d4c20dc9827812156225b7e0e94468b9971e0c3e177d4943890ee4b066d"
+}
