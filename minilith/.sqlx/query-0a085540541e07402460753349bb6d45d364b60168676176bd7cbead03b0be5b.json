@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into purchased_product_addons\n                (addon_id, purchase_id, selected_options, selected_options_prices, selected_text)\n             select addon.id, $1, '{0}'::integer[], array[$2::money], ''::bytea\n             from product_addons addon\n             where addon.set_id = $3 and addon.is_base_price",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Money",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a085540541e07402460753349bb6d45d364b60168676176bd7cbead03b0be5b"
+}

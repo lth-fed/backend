@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into products (\n            id, group_id, kind, name, description, sales_organization,\n            sales_stock, stock_unit, stock_price, max_uses,\n            sales_start, sales_stop, resale_start, resale_stop\n        )\n        select\n            $1, $2, 'activity_visibility', $3::jsonb, $4::jsonb, target.id,\n            0, 'st', 0, 1, $5, $6, $6, $6\n        from sales_targets target\n        where target.id = $7",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Jsonb",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d3150483bf2545844cc76fb2896a99dd72763d46aded3cc4e1fdfe2071498f47"
+}

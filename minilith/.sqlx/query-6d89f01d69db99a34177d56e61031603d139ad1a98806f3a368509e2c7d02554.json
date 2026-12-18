@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select product.id, product.group_id, base.price as \"price!\"\n               from products product\n               inner join product_base_prices base on base.product_id = product.id\n               where product.kind = 'normal'\n               and (product.name->>'en' = $1 or product.name->>'sv' = $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "group_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "price!",
+        "type_info": "Money"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "6d89f01d69db99a34177d56e61031603d139ad1a98806f3a368509e2c7d02554"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select\n            p.id,\n            p.group_id,\n            p.kind::text as \"kind!\",\n            p.image_id,\n            images.url as \"image_url?\",\n            p.name as \"name!: DIS\",\n            p.description as \"description!: DIS\",\n            (select base.price from product_base_prices base\n                where base.product_id = p.id) as \"price!\",\n            (select coalesce(array_agg(bk.category order by bk.id), '{}'::uuid[])\n                from product_base_prices base\n                inner join product_addon_option_bookkeepings bk on bk.option_id = base.option_id\n                where base.product_id = p.id) as \"bookkeeping_tag_ids!: Vec<Uuid>\",\n            (select coalesce(array_agg(bk.price order by bk.id), '{}'::money[])\n                from product_base_prices base\n                inner join product_addon_option_bookkeepings bk on bk.option_id = base.option_id\n                where base.product_id = p.id) as \"bookkeeping_prices!: Vec<i64>\",\n            p.sales_organization,\n            p.sales_stock,\n            p.stock_real,\n            p.stock_unit,\n            p.stock_price::float8 as \"stock_price!\",\n            p.max_uses,\n            p.sales_start,\n            p.sales_stop,\n            p.resale_start,\n            p.resale_stop,\n            p.store_general_sales,\n            p.store_online_self_serve,\n            p.store_internal_id,\n            p.store_alcohol_by_volume,\n            p.ui_specialization,\n            p.tickets_guaranteed,\n            p.tickets_require_other,\n            p.tickets_been_released,\n            p.been_purchased,\n            array(select activity_id from product_activity_assignments\n                where product_id = p.id order by activity_id) as \"activity_ids!: Vec<Uuid>\",\n            array(select group_id from product_transfer_groups\n                where product_id = p.id order by group_id) as \"transfer_group_ids!: Vec<Uuid>\",\n            array(select group_id from product_allowed_groups\n                where product_id = p.id order by group_id) as \"allowed_group_ids!: Vec<Uuid>\",\n            array(select addon_id from product_addon_links\n                where product_id = p.id order by addon_id) as \"addon_ids!: Vec<Uuid>\"\n        from products p\n        left join images on images.id = p.image_id\n        where p.id = $1",
+  "query": "select\n            p.id,\n            p.group_id,\n            p.kind::text as \"kind!\",\n            p.image_id,\n            images.url as \"image_url?\",\n            p.name as \"name!: DIS\",\n            p.description as \"description!: DIS\",\n            (select base.price from product_base_prices base\n                where base.product_id = p.id) as \"price!\",\n            (select coalesce(array_agg(bk.category order by bk.id), '{}'::uuid[])\n                from product_base_prices base\n                inner join product_addon_option_bookkeepings bk on bk.option_id = base.option_id\n                where base.product_id = p.id) as \"bookkeeping_tag_ids!: Vec<Uuid>\",\n            (select coalesce(array_agg(bk.price order by bk.id), '{}'::money[])\n                from product_base_prices base\n                inner join product_addon_option_bookkeepings bk on bk.option_id = base.option_id\n                where base.product_id = p.id) as \"bookkeeping_prices!: Vec<i64>\",\n            p.sales_organization,\n            p.sales_stock,\n            p.stock_unit,\n            round(p.stock_price * 1000000)::bigint as \"stock_price!\",\n            p.max_uses,\n            p.sales_start,\n            p.sales_stop,\n            p.resale_start,\n            p.resale_stop,\n            p.store_general_sales,\n            p.store_online_self_serve,\n            p.store_internal_id,\n            p.store_alcohol_by_volume,\n            p.ui_specialization,\n            p.tickets_guaranteed,\n            p.tickets_require_other,\n            p.tickets_been_released,\n            p.been_purchased,\n            array(select activity_id from product_activity_assignments\n                where product_id = p.id order by activity_id) as \"activity_ids!: Vec<Uuid>\",\n            array(select group_id from product_transfer_groups\n                where product_id = p.id order by group_id) as \"transfer_group_ids!: Vec<Uuid>\",\n            array(select group_id from product_allowed_groups\n                where product_id = p.id order by group_id) as \"allowed_group_ids!: Vec<Uuid>\",\n            array(select addon_id from product_addon_links\n                where product_id = p.id order by addon_id) as \"addon_ids!: Vec<Uuid>\"\n        from products p\n        left join images on images.id = p.image_id\n        where p.id = $1",
   "describe": {
     "columns": [
       {
@@ -65,106 +65,101 @@
       },
       {
         "ordinal": 12,
-        "name": "stock_real",
-        "type_info": "Int4"
-      },
-      {
-        "ordinal": 13,
         "name": "stock_unit",
         "type_info": "Text"
       },
       {
-        "ordinal": 14,
+        "ordinal": 13,
         "name": "stock_price!",
-        "type_info": "Float8"
+        "type_info": "Int8"
       },
       {
-        "ordinal": 15,
+        "ordinal": 14,
         "name": "max_uses",
         "type_info": "Int4"
       },
       {
-        "ordinal": 16,
+        "ordinal": 15,
         "name": "sales_start",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 17,
+        "ordinal": 16,
         "name": "sales_stop",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 18,
+        "ordinal": 17,
         "name": "resale_start",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 19,
+        "ordinal": 18,
         "name": "resale_stop",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 20,
+        "ordinal": 19,
         "name": "store_general_sales",
         "type_info": "Bool"
       },
       {
-        "ordinal": 21,
+        "ordinal": 20,
         "name": "store_online_self_serve",
         "type_info": "Bool"
       },
       {
-        "ordinal": 22,
+        "ordinal": 21,
         "name": "store_internal_id",
         "type_info": "Text"
       },
       {
-        "ordinal": 23,
+        "ordinal": 22,
         "name": "store_alcohol_by_volume",
         "type_info": "Int4"
       },
       {
-        "ordinal": 24,
+        "ordinal": 23,
         "name": "ui_specialization",
         "type_info": "Text"
       },
       {
-        "ordinal": 25,
+        "ordinal": 24,
         "name": "tickets_guaranteed",
         "type_info": "Bool"
       },
       {
-        "ordinal": 26,
+        "ordinal": 25,
         "name": "tickets_require_other",
         "type_info": "Bool"
       },
       {
-        "ordinal": 27,
+        "ordinal": 26,
         "name": "tickets_been_released",
         "type_info": "Bool"
       },
       {
-        "ordinal": 28,
+        "ordinal": 27,
         "name": "been_purchased",
         "type_info": "Bool"
       },
       {
-        "ordinal": 29,
+        "ordinal": 28,
         "name": "activity_ids!: Vec<Uuid>",
         "type_info": "UuidArray"
       },
       {
-        "ordinal": 30,
+        "ordinal": 29,
         "name": "transfer_group_ids!: Vec<Uuid>",
         "type_info": "UuidArray"
       },
       {
-        "ordinal": 31,
+        "ordinal": 30,
         "name": "allowed_group_ids!: Vec<Uuid>",
         "type_info": "UuidArray"
       },
       {
-        "ordinal": 32,
+        "ordinal": 31,
         "name": "addon_ids!: Vec<Uuid>",
         "type_info": "UuidArray"
       }
@@ -188,7 +183,6 @@
       false,
       true,
       false,
-      false,
       null,
       false,
       false,
@@ -210,5 +204,5 @@
       null
     ]
   },
-  "hash": "50051dfbbfa0c96cefa4c55b63c3ebc9e9126ed2709273cab2c070b084e465b9"
+  "hash": "24c1caf7baaac7cc98aa39d8af890fe453e769987a6bf5eef6fe2923a694b407"
 }

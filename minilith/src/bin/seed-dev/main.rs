@@ -737,7 +737,6 @@ async fn seed_activities(ctx: &ContextWrapper, namespace: SeedNamespace) -> colo
                     name = excluded.name,
                     sales_start = excluded.sales_start,
                     sales_stop = excluded.sales_stop,
-                    sales_stock = excluded.sales_stock,
                     resale_start = excluded.resale_start,
                     resale_stop = excluded.resale_stop,
                     been_purchased = false,
@@ -867,11 +866,11 @@ async fn seed_products(ctx: &ContextWrapper, namespace: SeedNamespace) -> color_
         sqlx::query!(
             "insert into products (
             id, group_id, kind, name, description, sales_organization,
-            sales_stock, stock_real, stock_unit, stock_price, max_uses,
+            sales_stock, stock_unit, stock_price, max_uses,
             sales_start, sales_stop, resale_start, resale_stop,
             store_alcohol_by_volume, ui_specialization
          ) values (
-            $1, $2, 'normal', $3, $4, $5, $10, 0, $11, 0, 1,
+            $1, $2, 'normal', $3, $4, $5, $10, $11, 0, 1,
             $6, $7, $8, $8, $9, 'alcohol'
          )
          on conflict (id) do update set
@@ -879,8 +878,6 @@ async fn seed_products(ctx: &ContextWrapper, namespace: SeedNamespace) -> color_
             name = excluded.name,
             description = excluded.description,
             sales_organization = excluded.sales_organization,
-            sales_stock = excluded.sales_stock,
-            stock_real = excluded.stock_real,
             stock_unit = excluded.stock_unit,
             stock_price = excluded.stock_price,
             sales_start = excluded.sales_start,
@@ -1358,78 +1355,24 @@ async fn seed_movements(ctx: &ContextWrapper, namespace: SeedNamespace) -> color
             .execute(&mut txn.executor())
             .await?;
 
-            apply_seed_stock_record(&mut txn, product_id, record.amount, record.kind).await?;
+            // Physical stock is derived from the records; only taking items out for an activity
+            // links them to it for sale (mirrors the admin stock movement endpoint).
+            if record.kind == "take-out"
+                && let Some(activity_id) = activity_id
+            {
+                sqlx::query!(
+                    "insert into product_activity_assignments (activity_id, product_id)
+                     values ($1, $2)
+                     on conflict (activity_id, product_id) do nothing",
+                    activity_id,
+                    product_id,
+                )
+                .execute(&mut txn.executor())
+                .await?;
+            }
         }
 
         txn.commit().await?;
-    }
-
-    Ok(())
-}
-
-async fn apply_seed_stock_record(
-    txn: &mut bin_common::Transaction<'_>,
-    product_id: Uuid,
-    amount: f64,
-    kind: &str,
-) -> color_eyre::Result<()> {
-    // Match the admin endpoint: records can be fractional, but stock totals are integers.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "matches the admin stock endpoint's integer stock adjustment"
-    )]
-    let amount = amount.round() as i32;
-
-    match kind {
-        "purchase" | "put-back" => {
-            sqlx::query!(
-                "update products set stock_real = stock_real + $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        "refund" | "take-out" => {
-            sqlx::query!(
-                "update products set stock_real = stock_real - $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        "sales" => {
-            sqlx::query!(
-                "update products set sales_stock = sales_stock - $2
-                 where id = $1 and sales_stock is not null",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        "sales-refund" => {
-            sqlx::query!(
-                "update products set sales_stock = sales_stock + $2
-                 where id = $1 and sales_stock is not null",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        "inventory" => {
-            sqlx::query!(
-                "update products set stock_real = stock_real + $2 where id = $1",
-                product_id,
-                amount,
-            )
-            .execute(&mut txn.executor())
-            .await?;
-        }
-        "balance" => {} // This kind does not change a stock total.
-        other => color_eyre::eyre::bail!("unknown stock record kind {other:?}"),
     }
 
     Ok(())

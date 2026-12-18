@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into physical_sales\n                (transaction_id, sales_device_id, buyer_id, total, created_at)\n             values ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Money",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cfbb322eb38e04e63f2c44090dfc0e66f753693dd3b4e054753400eb67a7c162"
+}

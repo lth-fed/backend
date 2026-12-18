@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into products (id, group_id, kind, name, description,\n                sales_organization, stock_unit, stock_price,\n                sales_start, sales_stop, resale_start, resale_stop)\n            values ($1, $2, 'questionnaire', $3, '{}'::jsonb, $4, 'st', 0,\n                now(), now() + interval '100 years', now(), now() + interval '100 years')\n            on conflict (id) do update set name = excluded.name",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d36b01f68f1c612bb2c66cc889a619be69be6ad5a084f2a08ee5311edba0f5d"
+}

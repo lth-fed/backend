@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                products.id,\n                level.stock_real::float8 as \"stock_real!\"\n            from products\n            inner join product_stock_levels level on level.product_id = products.id\n            where products.group_id = $1 and products.kind = 'normal' and level.stock_real <> 0\n            order by products.id\n            for no key update of products",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "stock_real!",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "0b9a3bd5889643917c926d34e3e8b3d995751cc2ad84ceaabac103149f910436"
+}

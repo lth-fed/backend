@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into product_activity_assignments (activity_id, product_id)\n                     values ($1, $2)\n                     on conflict (activity_id, product_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3d466264e4554b602b08b051883409b6eae60896ec1109aaf7a3d7c313958012"
+}

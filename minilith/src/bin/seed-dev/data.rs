@@ -413,7 +413,8 @@ pub(super) const MOVEMENTS: &[MovementSeed<'static>] = &[
         group_path: "tlth.e.alkoholforradet",
     },
     MovementSeed {
-        // `activity_id ^ AUTO_SALE_______`, matching `record_automatic_activity_sale`.
+        // The oldest movement for the activity + group, which automatic sales append to
+        // (`automatic_activity_movement` looks it up by activity and group, not by id).
         id: Uuid::from_u128(0x4155_544f_5341_4c45_5f5f_5f5f_5f5f_5f52),
         name: "Transaktion Hybrisgille",
         inventory_records: &[

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update products\n             set sales_stock = sales_stock - 1, been_purchased = true\n             where id = $1 and (sales_stock is null or sales_stock > 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83ba3daad575bb6f18b106b3d754fd1bb87c83c7874201ee839c9c6f4aee5ada"
+}

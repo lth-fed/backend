@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select exists (select 1 from stock_transaction_records where transaction_id = $1) as \"exists!\"",
+  "query": "select exists (select 1 from purchases where id = $1) as \"exists!\"",
   "describe": {
     "columns": [
       {
@@ -18,5 +18,5 @@
       null
     ]
   },
-  "hash": "5f6b6e5dbaca23c90814df4b6043da6172f69d36a4e3de7d1070883ce056ad9d"
+  "hash": "f8b2a90fad6df21615de177dc92633daf6cd69c6e6a0f7cba0afcfa6ef9239b4"
 }

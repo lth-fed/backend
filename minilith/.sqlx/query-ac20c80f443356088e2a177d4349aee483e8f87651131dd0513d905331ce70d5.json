@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into stock_transactions (id, name, group_id, activity_id, time)\n             values ($1, $2, $3, $4, $5)\n             on conflict (id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ac20c80f443356088e2a177d4349aee483e8f87651131dd0513d905331ce70d5"
+}

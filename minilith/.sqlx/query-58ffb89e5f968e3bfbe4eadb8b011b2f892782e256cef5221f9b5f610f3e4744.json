@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from product_tags\n         where group_id = $1\n           and name->>'en' = $2\n           and name->>'sv' = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "58ffb89e5f968e3bfbe4eadb8b011b2f892782e256cef5221f9b5f610f3e4744"
+}

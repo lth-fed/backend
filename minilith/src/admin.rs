@@ -2698,7 +2698,7 @@ impl Router {
         Ok(())
     }
 
-    /// Deletes a stock movement that has no product records.
+    /// Deletes a stock movement and its product records.
     ///
     /// # Errors
     ///
@@ -2718,18 +2718,12 @@ impl Router {
         .await?
         .wrap_err_not_found()?;
         check_direct_adminship(&self.db, user.get_id(), existing.group_id).await?;
-        let has_records = sqlx::query_scalar!(
-            r#"select exists (select 1 from stock_transaction_records where transaction_id = $1) as "exists!""#,
+        sqlx::query!(
+            "delete from stock_transaction_records where transaction_id = $1",
             id,
         )
-        .fetch_one(&mut txn.executor())
+        .execute(&mut txn.executor())
         .await?;
-        if has_records {
-            return Err(MinilithEndpointError::bad_frontend_code(
-                "stock movement still has product records",
-                "id",
-            ));
-        }
         sqlx::query!("delete from stock_transactions where id = $1", id)
             .execute(&mut txn.executor())
             .await?;
