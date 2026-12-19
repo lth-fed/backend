@@ -810,6 +810,52 @@ async fn check_addon_adminship(
     }
 }
 
+/// Tickets draw from their activity's add-ons; every other product draws from its own set.
+async fn verify_addon_ownership(
+    db: &crate::PgPool,
+    addon_ids: &[Uuid],
+    activity_ids: &[Uuid],
+    product_id: Uuid,
+    is_ticket: bool,
+) -> MinilithResult<()> {
+    let addons = sqlx::query!(
+        r#"select addon.is_base_price, sets.activity_id, sets.product_id
+        from product_addons addon
+        inner join product_addon_sets sets on sets.id = addon.set_id
+        where addon.id = any($1::uuid[])"#,
+        addon_ids
+    )
+    .fetch_all(db)
+    .await?;
+    if addons.len() != addon_ids.len() {
+        return Err(MinilithEndpointError::bad_frontend_code(
+            "unknown addon",
+            "addon_ids",
+        ));
+    }
+    let valid = addons.iter().all(|addon| {
+        if is_ticket {
+            !addon.is_base_price
+                && addon
+                    .activity_id
+                    .is_some_and(|activity_id| activity_ids.contains(&activity_id))
+        } else {
+            addon.activity_id.is_none() && addon.product_id == Some(product_id)
+        }
+    });
+    if !valid {
+        return Err(MinilithEndpointError::bad_frontend_code(
+            if is_ticket {
+                "tickets can only use their activity's add-ons"
+            } else {
+                "a product can only use its own add-ons"
+            },
+            "addon_ids",
+        ));
+    }
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "a single linear query for the whole product aggregate"
@@ -1669,6 +1715,18 @@ impl Router {
                 .await?;
             }
             AddonOwner::Product(product_id) => {
+                let kind = sqlx::query_scalar!(
+                    r#"select kind::text as "kind!" from products where id = $1"#,
+                    product_id
+                )
+                .fetch_one(&mut txn.executor())
+                .await?;
+                if kind == "ticket" {
+                    return Err(MinilithEndpointError::bad_frontend_code(
+                        "tickets use their activity's add-ons",
+                        "product_id",
+                    ));
+                }
                 sqlx::query!(
                     r#"insert into product_addon_sets (id, product_id) values ($1, $1)
                     on conflict (id) do nothing"#,
@@ -1683,7 +1741,8 @@ impl Router {
         Ok(())
     }
 
-    /// Deletes an add-on only when it is not assigned to any product.
+    /// Deletes an add-on. An activity add-on must not be assigned to any product; a product's own
+    /// add-on is unlinked from that product and deleted together with it.
     #[oai(path = "/addons/:addon_id", method = "delete")]
     async fn delete_addon(&self, user: User, Path(addon_id): Path<Uuid>) -> MinilithResult<()> {
         let set = sqlx::query!(
@@ -1711,22 +1770,49 @@ impl Router {
         if let AddonOwner::Activity(activity_id) = owner {
             lock_activity(&mut txn, activity_id).await?;
         }
-        let editable = sqlx::query_scalar!(
-            r#"select exists (
-            select 1 from product_addons where id = $1 and set_id = $2
-            and not exists (select 1 from product_addon_links links where links.addon_id = $1)
-        ) as "editable!""#,
+        let state = sqlx::query!(
+            r#"select
+                exists (
+                    select 1 from product_addons where id = $1 and set_id = $2
+                ) as "exists!",
+                exists (
+                    select 1 from product_addon_links where addon_id = $1
+                ) as "assigned!",
+                exists (
+                    select 1 from purchased_product_addons where addon_id = $1
+                ) as "purchased!"
+            "#,
             addon_id,
             set.set_id
         )
         .fetch_one(&mut txn.executor())
         .await?;
-        if !editable {
+        if !state.exists {
             return Err(MinilithEndpointError::bad_frontend_code(
-                "addon missing or assigned to a product",
+                "addon not found",
+                "the addon disappeared before deletion",
+            ));
+        }
+        // Activity add-ons are shared, so they must be unassigned first. A product-owned add-on
+        // belongs to its product and is deleted with it.
+        if set.product_id.is_none() && state.assigned {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "addon is assigned to a product",
                 "unassign it from every product before deleting",
             ));
         }
+        if state.purchased {
+            return Err(MinilithEndpointError::bad_frontend_code(
+                "addon has been purchased and cannot be deleted",
+                addon_id,
+            ));
+        }
+        sqlx::query!(
+            "delete from product_addon_links where addon_id = $1",
+            addon_id
+        )
+        .execute(&mut txn.executor())
+        .await?;
         sqlx::query!(
             "delete from product_addon_options where product_addon_id = $1",
             addon_id
@@ -3539,6 +3625,16 @@ impl Router {
         body.transfer_group_ids.dedup();
         body.addon_ids.sort_unstable();
         body.addon_ids.dedup();
+        if !body.addon_ids.is_empty() {
+            verify_addon_ownership(
+                &self.db,
+                &body.addon_ids,
+                &body.activity_ids,
+                id,
+                matches!(body.kind, AdminProductKind::Ticket),
+            )
+            .await?;
+        }
 
         if body.bookkeeping_tag_ids.len() != body.bookkeeping_prices.len() {
             return Err(MinilithEndpointError::bad_frontend_code(

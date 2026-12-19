@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                exists (\n                    select 1 from product_addons where id = $1 and set_id = $2\n                ) as \"exists!\",\n                exists (\n                    select 1 from product_addon_links where addon_id = $1\n                ) as \"assigned!\",\n                exists (\n                    select 1 from purchased_product_addons where addon_id = $1\n                ) as \"purchased!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "assigned!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "purchased!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "aae5b45174bbdc413deb90bd9c52e0f6a1ad634fc174f37d91dd5e23d4b7b29d"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)\n        values ($1, $2, $3, 1::numeric, 'sold-refund'::stock_record_kind)\n        on conflict (id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "75f54a8ccebfa9d415898e957b0989e3cea8139d40325b5ea997022eb630f32e"
+}

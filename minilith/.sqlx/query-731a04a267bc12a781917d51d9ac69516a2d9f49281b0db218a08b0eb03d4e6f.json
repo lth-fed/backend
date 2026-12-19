@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select addon.is_base_price, sets.activity_id, sets.product_id\n        from product_addons addon\n        inner join product_addon_sets sets on sets.id = addon.set_id\n        where addon.id = any($1::uuid[])",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_base_price",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "activity_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "product_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "731a04a267bc12a781917d51d9ac69516a2d9f49281b0db218a08b0eb03d4e6f"
+}

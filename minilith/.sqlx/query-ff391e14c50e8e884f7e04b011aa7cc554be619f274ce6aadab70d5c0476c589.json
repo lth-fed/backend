@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into stock_transaction_records (id, transaction_id, product_id, amount, kind)\n        values (uuidv4(), $1, $2, 1::numeric, 'sold'::stock_record_kind)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ff391e14c50e8e884f7e04b011aa7cc554be619f274ce6aadab70d5c0476c589"
+}

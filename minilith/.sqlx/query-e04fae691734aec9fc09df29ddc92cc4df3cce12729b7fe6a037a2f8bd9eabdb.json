@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update products\n            set sales_stock = least(2147483647, products.sales_stock + delta.total)::int\n            from (\n                select record.product_id,\n                    sum(case\n                        when record.kind = 'purchase' then record.amount\n                        when record.kind = 'supplier-return' then -record.amount\n                        else 0\n                    end) as total\n                from stock_transaction_records record\n                where record.transaction_id = $1\n                group by record.product_id\n            ) delta\n            where products.id = delta.product_id\n            and products.sales_stock is not null\n            and products.sales_stock < 1000000000\n            and delta.total > 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e04fae691734aec9fc09df29ddc92cc4df3cce12729b7fe6a037a2f8bd9eabdb"
+}

@@ -106,24 +106,25 @@ pub(crate) async fn load_addons_by_ids(
     Ok(addons)
 }
 
-/// The add-ons a customer may choose for a product: its activity's set (if it has one) plus its own
-/// set. The base-price add-on is implicit and never offered.
+/// The add-ons a customer may choose for a product: a ticket uses its activity's set, any other
+/// product its own set. The base-price add-on is implicit and never offered.
 pub(crate) async fn load_purchasable_addons(
     txn: &mut bin_common::Transaction<'_>,
     product_id: Uuid,
     activity_id: Option<Uuid>,
 ) -> MinilithResult<Vec<AvailableAddon>> {
-    let mut addons = load_addons(
-        txn,
-        activity_id.unwrap_or(product_id),
-        Some(product_id),
-        false,
+    let kind = sqlx::query_scalar!(
+        r#"select kind::text as "kind!" from products where id = $1"#,
+        product_id
     )
+    .fetch_one(&mut txn.executor())
     .await?;
-    if activity_id.is_some() {
-        addons.extend(load_addons(txn, product_id, Some(product_id), false).await?);
-    }
-    Ok(addons)
+    let set_id = if kind == "ticket" {
+        activity_id.unwrap_or(product_id)
+    } else {
+        product_id
+    };
+    load_addons(txn, set_id, Some(product_id), false).await
 }
 
 #[allow(clippy::too_many_lines, reason = "linear ticket and add-on mapping")]
